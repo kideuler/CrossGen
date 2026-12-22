@@ -274,6 +274,12 @@ add_library(PolyVector SHARED
     src/BLOOM/BoundaryNodes.cxx
     src/BLOOM/FrontalPacking.hxx
     src/BLOOM/FrontalPacking.cxx
+    src/BLOOM/Triangulation.hxx
+    src/BLOOM/Triangulation.cxx
+    src/BLOOM/MinCostMatching.hxx
+    src/BLOOM/MinCostMatching.cxx
+    src/BLOOM/Recombination.hxx
+    src/BLOOM/Recombination.cxx
     src/BLOOM/BLOOM.hxx
     src/BLOOM/BLOOM.cxx
     src/QUARRY/Basins.hxx

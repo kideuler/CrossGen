@@ -34,4 +34,8 @@ void BLOOM::run(const Eigen::VectorXcd &field) {
     frames = std::make_unique<bloom::FrameField>(*mesh, u, sizes, options.rhoMin);
     boundary = std::make_unique<bloom::BoundaryNodes>(*mesh, sizes, options.boundary);
     packing = std::make_unique<bloom::FrontalPacking>(*frames, boundary->nodes(), options.packing);
+    std::vector<Point> points;
+    for (const auto &n : packing->nodes()) points.push_back(n.p);
+    triangulation = std::make_unique<bloom::Triangulation>(std::move(points), boundary->curves());
+    recombination = std::make_unique<bloom::Recombination>(*triangulation, options.recombination);
 }

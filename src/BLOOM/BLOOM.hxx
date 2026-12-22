@@ -7,6 +7,8 @@
 #include "BLOOM/BoundaryNodes.hxx"
 #include "BLOOM/FrameField.hxx"
 #include "BLOOM/FrontalPacking.hxx"
+#include "BLOOM/Recombination.hxx"
+#include "BLOOM/Triangulation.hxx"
 #include "crossfield/CrossField.hxx"
 #include "mesh/Mesh.hxx"
 
@@ -20,10 +22,13 @@
 //   Stage 1  FrameField       the frame and the size at any point
 //   Stage 2  BoundaryNodes    dS discretised at the target size
 //   Stage 3  FrontalPacking   the points, grown inward from those nodes
+//   Stage 4  Triangulation    their constrained Delaunay triangulation
+//   Stage 5  Recombination    triangles paired into quads, by an exact
+//                             minimum-cost matching (MinCostMatching)
 //
-// The guide's steps 4 to 7 -- constrained Delaunay, the matching, the local
-// optimisation and the all-quad split -- are not implemented; what comes out is
-// a point set. Material interfaces are not honoured: the field is aligned to
+// The guide's steps 6 and 7 -- the local optimisation and the all-quad split --
+// are not implemented; what comes out is a quad-dominant mesh, its seams and
+// singularities as the matching left them. Material interfaces are not honoured: the field is aligned to
 // them, since ZIPLINE's is, but no node is placed on them.
 class BLOOM {
 public:
@@ -38,6 +43,7 @@ public:
         double rhoMin = 0.15;
         bloom::BoundaryNodes::Options boundary;
         bloom::FrontalPacking::Options packing;
+        bloom::Recombination::Options recombination;
     };
 
     explicit BLOOM(std::shared_ptr<Mesh> mesh);
@@ -54,6 +60,8 @@ public:
     const bloom::FrameField &getFrameField() const { return *frames; }
     const bloom::BoundaryNodes &getBoundary() const { return *boundary; }
     const bloom::FrontalPacking &getPacking() const { return *packing; }
+    const bloom::Triangulation &getTriangulation() const { return *triangulation; }
+    const bloom::Recombination &getRecombination() const { return *recombination; }
     const Mesh &getMesh() const { return *mesh; }
 
 private:
@@ -64,6 +72,8 @@ private:
     std::unique_ptr<bloom::FrameField> frames;
     std::unique_ptr<bloom::BoundaryNodes> boundary;
     std::unique_ptr<bloom::FrontalPacking> packing;
+    std::unique_ptr<bloom::Triangulation> triangulation;
+    std::unique_ptr<bloom::Recombination> recombination;
 };
 
 #endif // __BLOOM_HXX__
