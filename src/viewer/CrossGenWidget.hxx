@@ -41,7 +41,7 @@
 #include "Parameterization/UVGParam.hxx"
 #include "polyvector/PolyVectors.hxx"
 #include "crossfield/CrossField.hxx"
-#include "dualMBO/DualMBO.hxx"
+#include "dualmbo/DualMBO.hxx"
 #include "ZIPLINE/LayoutBlocks.hxx"
 #include "ZIPLINE/PartitionSimplify.hxx"
 #include "ZIPLINE/QuadLayout.hxx"

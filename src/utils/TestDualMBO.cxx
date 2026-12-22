@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "dualMBO/DualMBO.hxx"
+#include "dualmbo/DualMBO.hxx"
 #include "MERIDIAN/Interfaces.hxx"
 #include "Parameterization/CutMesh.hxx"
 #include "Parameterization/UVGParam.hxx"

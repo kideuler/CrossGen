@@ -31,7 +31,7 @@
 #include "Parameterization/UVGParam.hxx"
 #include "polyvector/PolyVectors.hxx"
 #include "crossfield/CrossField.hxx"
-#include "dualMBO/DualMBO.hxx"
+#include "dualmbo/DualMBO.hxx"
 #include "SKELETON/MedialAxis.hxx"
 #include "SKELETON/MedialAxisTMesh.hxx"
 #include "quantization/QuantTMeshConvert.hxx"
