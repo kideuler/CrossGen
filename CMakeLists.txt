@@ -267,6 +267,15 @@ add_library(PolyVector SHARED
     src/SKELETON/BaseComplex.cxx
     src/SKELETON/SKELETON.hxx
     src/SKELETON/SKELETON.cxx
+    src/BLOOM/FrameField.hxx
+    src/BLOOM/FrameField.cxx
+    src/BLOOM/PointIndex.hxx
+    src/BLOOM/BoundaryNodes.hxx
+    src/BLOOM/BoundaryNodes.cxx
+    src/BLOOM/FrontalPacking.hxx
+    src/BLOOM/FrontalPacking.cxx
+    src/BLOOM/BLOOM.hxx
+    src/BLOOM/BLOOM.cxx
     src/QUARRY/Basins.hxx
     src/QUARRY/Basins.cxx
     src/QUARRY/QUARRY.hxx
@@ -304,6 +313,11 @@ target_link_libraries(TestCutMesh PRIVATE PolyVector)
 # SKELETON: test medial axis construction and phi-inverse mapping
 add_executable(TestSKELETON src/utils/TestSKELETON.cxx)
 target_link_libraries(TestSKELETON PRIVATE PolyVector)
+
+# BLOOM: frontal parallelogram packing (src/BLOOM), the points of a quad mesh
+# grown inward from dS along ZIPLINE's first cross field
+add_executable(TestBLOOM src/utils/TestBLOOM.cxx)
+target_link_libraries(TestBLOOM PRIVATE PolyVector)
 
 # QUARRY: the blocks SQuadGen's chart distance fields describe (src/QUARRY), run on the true fields of ZIPLINE's
 # layouts -- the round trip of docs/squadgen_2d.md Sec. 6 step 1 with no network in it.
@@ -600,6 +614,15 @@ add_test(NAME ZIPLINE_SelfTest COMMAND TestZIPLINE --selftest)
 # L-shape and a noisy square, each taken through Steps 2-10 to a quad mesh and
 # checked against what the guide expects of it.
 add_test(NAME SKELETON_SelfTest COMMAND TestSKELETON --selftest)
+
+# BLOOM's search structures against exhaustive search, the square lattice exact
+# on a square, a turned square, an L and a square ring, a graded size field,
+# parity; then a few corpus models, each point no nearer another than promised.
+add_test(NAME BLOOM_SelfTest COMMAND TestBLOOM --selftest)
+add_test(NAME BLOOM_Points
+         COMMAND TestBLOOM ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom001.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom012.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom033.obj)
 
 # QUARRY on synthetic domains (a rectangle, an L, a square round a square hole, a disk, a plate with a round hole),
 # each on the true chart distance fields of its ZIPLINE layout and on the same fields with smooth noise added, as a
