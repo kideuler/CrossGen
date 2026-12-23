@@ -23,7 +23,7 @@
 //
 //   Stage 0  CrossField       the P1 MBO cross field, exactly ZIPLINE's Stage 1
 //   Stage 1  FrameField       the frame and the size at any point
-//   Stage 2  BoundaryNodes    dS discretised at the target size
+//   Stage 2  BoundaryNodes    dS and the interfaces cut at the target size
 //   Stage 3  FrontalPacking   the points, grown inward from those nodes
 //   Stage 4  Triangulation    their constrained Delaunay triangulation
 //   Stage 5  Recombination    triangles paired into quads, by an exact
@@ -38,19 +38,28 @@
 // With Options::allQuad, Stages 1 to 5 run at twice the target size, on every
 // other node of dS, and Stages 7 and 8 follow; the mesh has quads only.
 //
+// On a multi-material model every material region (Mesh::materialComponents) is
+// packed, triangulated and paired as a domain of its own, with nodes on the
+// interfaces that both sides share. So the mesh conforms to the interfaces and
+// no element has two materials; ZIPLINE's field is aligned to them already. All
+// of it is done in one pass over the whole model, an interface being a wall with
+// something on both sides: FrameField has what that means for a walk and for the
+// cross at a junction, BoundaryNodes for the nodes and for parity.
+//
 // The guide's step 6, local optimisation, is not implemented: the irregular
 // nodes at the seams where fronts met stay where the matching left them, and
-// Stage 8 moves nodes but not connectivity. Material interfaces are not
-// honoured: the field is aligned to them, since ZIPLINE's is, but no node is
-// placed on them.
+// Stage 8 moves nodes but not connectivity.
 class BLOOM {
 public:
     struct Options {
         // The target edge length: `spacing` times the diagonal of the bounding
         // box everywhere, or, when `sizes` is not empty, one length per mesh
-        // vertex in the model's units.
+        // vertex in the model's units. Where that is too long for the curves of
+        // the model, where BoundaryNodes finds them crowded, the size is brought
+        // down until it is not, and grows back at `grading` per unit of length.
         double spacing = 0.02;
         std::vector<double> sizes;
+        double grading = 0.3;
         // Quads only, by packing and pairing at twice that and splitting. Takes
         // boundary.parity for EvenCurves, which this needs, and a negative
         // recombination.triangleCost for 1: a triangle left over is one node
@@ -87,21 +96,27 @@ public:
 
     // All the stages. The first form solves for the field, with ZIPLINE's own
     // options so that both start from the same one; the second takes any cross
-    // field with one u = exp(4 i theta) per vertex, aligned to dS.
+    // field with one u = exp(4 i theta) per vertex, aligned to dS and to the
+    // interfaces.
     void run();
     void run(const Eigen::VectorXcd &u);
 
     const Eigen::VectorXcd &getField() const { return u; }
+    // The size at every vertex of the background mesh, brought down where that
+    // was needed.
     const std::vector<double> &getSizes() const { return sizes; }
     const bloom::FrameField &getFrameField() const { return *frames; }
-    // dS as the packing was seeded with it and the triangulation constrained to
-    // it: at the target size, or in all-quad mode every other node of that.
+    // dS and the interfaces as the packing was seeded with them and the
+    // triangulation constrained to them: at the target size, or in all-quad mode
+    // every other node of that.
     const bloom::BoundaryNodes &getSeeds() const { return coarse ? *coarse : *boundary; }
-    // dS at the target size: the boundary of the mesh, in either mode.
+    // The same at the target size: what the mesh has of them, in either mode.
     const bloom::BoundaryNodes &getBoundary() const { return *boundary; }
     const bloom::FrontalPacking &getPacking() const { return *packing; }
     const bloom::Triangulation &getTriangulation() const { return *triangulation; }
     const bloom::Recombination &getRecombination() const { return *recombination; }
+    // The material ids of a stage's elements, from its regions().
+    std::vector<int> materialsOf(const std::vector<int> &regions) const;
     // All-quad mode only. The mesh as split, and as smoothed; the vertices of
     // both start with getBoundary()'s nodes, in the same order.
     bool hasSplit() const { return split != nullptr; }
@@ -112,12 +127,13 @@ public:
     const Mesh &getMesh() const { return *mesh; }
 
 private:
+    void discretise(const bloom::BoundaryNodes::Options &options);
     void smooth();
 
     std::shared_ptr<Mesh> mesh;
     Options options;
     Eigen::VectorXcd u;
-    std::vector<double> sizes;
+    std::vector<double> wanted, sizes;   // before and after discretise()
     std::unique_ptr<bloom::FrameField> frames;
     std::unique_ptr<bloom::BoundaryNodes> boundary, coarse;
     std::unique_ptr<bloom::FrontalPacking> packing;

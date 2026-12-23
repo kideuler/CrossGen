@@ -13,10 +13,8 @@ FrameField::FrameField(const Mesh &m, const Eigen::VectorXcd &field, const std::
     if (static_cast<size_t>(field.size()) != nV || sizes.size() != nV)
         throw std::invalid_argument("bloom::FrameField: the field and the sizes need one value per mesh vertex");
 
-    u.resize(nV);
     logH.assign(nV, 0.0);
-    for (size_t v = 0; v < nV; ++v) u[v] = {field[v].real(), field[v].imag()};
-
+    std::vector<char> onInterface(nV, 0);
     hMin = std::numeric_limits<double>::infinity();
     cells.resize(m.triangles.size());
     for (size_t t = 0; t < cells.size(); ++t) {
@@ -31,16 +29,69 @@ FrameField::FrameField(const Mesh &m, const Eigen::VectorXcd &field, const std::
             twice = -twice;
         }
         for (int k = 0; k < 3; ++k) {
+            if (c.nb[k] >= 0 && m.triangleComponent[c.nb[k]] != m.triangleComponent[t]) {
+                c.nb[k] = -1;
+                onInterface[c.v[k]] = onInterface[c.v[(k + 1) % 3]] = 1;
+            }
             const double h = sizes[c.v[k]];
             if (!(h > 0.0) || !std::isfinite(h))
                 throw std::invalid_argument("bloom::FrameField: every target size must be positive");
             c.p[k] = m.vertices[c.v[k]];
+            c.u[k] = {field[c.v[k]].real(), field[c.v[k]].imag()};
             logH[c.v[k]] = std::log(h);
             hMin = std::min(hMin, h);
             hMax = std::max(hMax, h);
         }
         c.tolerance = 1e-10 * twice;
     }
+
+    // Every side of an interface vertex on its own, as CrossField does dS: the
+    // cross with an arm on the sector's bisector if the sector is an even number
+    // of quads wide, and turned half a quarter from it if odd.
+    for (size_t v = 0; v < nV; ++v) {
+        if (!onInterface[v]) continue;
+        for (const std::vector<int> &sector : sectors(static_cast<int>(v))) {
+            const Cell &first = cells[sector.front()];
+            const int k = first.cornerAt(static_cast<int>(v));
+            const Point from = first.p[(k + 1) % 3] - first.p[k];
+            double angle = 0.0;
+            for (const int t : sector) {
+                const Cell &c = cells[t];
+                const int i = c.cornerAt(static_cast<int>(v));
+                const Point a = c.p[(i + 1) % 3] - c.p[i], b = c.p[(i + 2) % 3] - c.p[i];
+                angle += std::atan2(cross2(a, b), dotP(a, b));
+            }
+            const bool odd = angle < 0.75 * M_PI || (angle > 1.25 * M_PI && angle <= 1.75 * M_PI);
+            const double turn = 4.0 * (std::atan2(from[1], from[0]) + 0.5 * angle) + (odd ? M_PI : 0.0);
+            for (const int t : sector)
+                cells[t].u[cells[t].cornerAt(static_cast<int>(v))] = {std::cos(turn), std::sin(turn)};
+        }
+    }
+}
+
+std::vector<std::vector<int>> FrameField::sectors(int v) const {
+    const auto fan = mesh->vertexTriangles.trianglesForVertex(v);
+    std::vector<int> left(fan.first, fan.second);
+    std::vector<std::vector<int>> found;
+    while (!left.empty()) {
+        // Clockwise to a wall, or all the way round if there is none; then
+        // counter-clockwise from there.
+        int first = left.front();
+        for (;;) {
+            const int next = cells[first].nb[cells[first].cornerAt(v)];
+            if (next < 0) break;
+            first = next;
+            if (first == left.front()) break;
+        }
+        found.emplace_back();
+        for (int t = first; t >= 0;) {
+            found.back().push_back(t);
+            left.erase(std::find(left.begin(), left.end(), t));
+            t = cells[t].nb[(cells[t].cornerAt(v) + 2) % 3];
+            if (t == first) break;
+        }
+    }
+    return found;
 }
 
 int FrameField::walk(int t, const Point &a, const Point &b) const {
@@ -71,18 +122,17 @@ int FrameField::walk(int t, const Point &a, const Point &b) const {
     return -1;
 }
 
-int FrameField::walkFromVertex(int v, const Point &b) const {
+int FrameField::walkFromVertex(int v, const std::vector<int> &sector, const Point &b) const {
     const Point &a = mesh->vertices[v];
     const Point d = b - a;
-    const auto fan = mesh->vertexTriangles.trianglesForVertex(v);
-    for (const int *it = fan.first; it != fan.second; ++it) {
-        const Cell &c = cells[*it];
-        const int k = (c.v[0] == v) ? 0 : (c.v[1] == v) ? 1 : 2;
+    const double eps = 1e-12 * normP(d);
+    for (const int t : sector) {
+        const Cell &c = cells[t];
+        const int k = c.cornerAt(v);
         const Point e0 = c.p[(k + 1) % 3] - a, e1 = c.p[(k + 2) % 3] - a;
-        const double eps = 1e-12 * normP(d);
-        if (cross2(e0, d) >= -eps * normP(e0) && cross2(d, e1) >= -eps * normP(e1)) return walk(*it, a, b);
+        if (cross2(e0, d) >= -eps * normP(e0) && cross2(d, e1) >= -eps * normP(e1)) return walk(t, a, b);
     }
-    return -1;   // the segment starts out of the domain
+    return -1;   // the segment starts out of the sector
 }
 
 Frame FrameField::at(int t, const Point &x) const {
@@ -91,7 +141,7 @@ Frame FrameField::at(int t, const Point &x) const {
     const double twice = cross2(e1, e2);
     const double l1 = cross2(r, e2) / twice, l2 = cross2(e1, r) / twice, l0 = 1.0 - l1 - l2;
 
-    const Point w = u[c.v[0]] * l0 + u[c.v[1]] * l1 + u[c.v[2]] * l2;
+    const Point w = c.u[0] * l0 + c.u[1] * l1 + c.u[2] * l2;
     const double theta = 0.25 * std::atan2(w[1], w[0]);
     Frame f;
     f.d1 = {std::cos(theta), std::sin(theta)};

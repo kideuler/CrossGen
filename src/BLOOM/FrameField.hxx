@@ -54,19 +54,37 @@ inline double linf(const Point &delta, const Point &d1) {
 // lattice of its parent's, and is left to the front of the wall it is behind
 // (every wall starts one); and a clearance probe that crosses a thin hole has
 // found a wall, though its end is inside.
+//
+// ### Material interfaces
+//
+// are walls like dS: a walk does not cross one, so "the domain" above is the
+// material region the segment starts in. They differ from dS in that there is
+// something to see on both sides, and the two sides need not agree. On a smooth
+// stretch they do, the cross there being the interface's own tangent. Where
+// interfaces meet one another or dS at an odd angle, no single cross is along
+// all of them, and the field's value at that vertex is a compromise or free. So
+// each side of an interface vertex, a sector of the triangles round it, gets a
+// value of its own: the one CrossField gives a corner of dS of the same angle
+// (Table 1 of Viertel, Osting and Staten, IMR 2019), whose arms lie the same way
+// to both its walls.
 class FrameField {
 public:
     FrameField(const Mesh &mesh, const Eigen::VectorXcd &u, const std::vector<double> &sizes, double rhoMin);
 
-    // The triangle holding b if the segment a -> b stays in the domain, else
+    // The triangle holding b if the segment a -> b stays in the region, else
     // -1. `t` must hold a (closed).
     int walk(int t, const Point &a, const Point &b) const;
 
-    // The same from background vertex v, which is in many triangles: the one
-    // of its fan that the segment leaves into is found first. A corner of dS
-    // needs this, because from the wrong triangle of a reflex fan the walk can
-    // turn about the corner the wrong way and leave the domain.
-    int walkFromVertex(int v, const Point &b) const;
+    // The triangles round background vertex v, in the runs that walls cut them
+    // into: one run on dS or inside a region, one for every side of an
+    // interface.
+    std::vector<std::vector<int>> sectors(int v) const;
+
+    // The same as walk() from background vertex v into one of its sectors, of
+    // whose triangles the one that the segment leaves into is found first. A
+    // corner needs this, because from the wrong triangle of a reflex fan the
+    // walk can turn about the corner the wrong way and leave the region.
+    int walkFromVertex(int v, const std::vector<int> &sector, const Point &b) const;
 
     // Frame and size at x, in triangle t.
     Frame at(int t, const Point &x) const;
@@ -78,17 +96,19 @@ public:
 private:
     // Everything a step of a walk and an interpolation read, in one place and
     // counter-clockwise whatever the mesh's own orientation. nb[k] is across
-    // the edge p[k] -> p[k + 1].
+    // the edge p[k] -> p[k + 1], -1 if that is a wall.
     struct Cell {
         std::array<Point, 3> p;
+        std::array<Point, 3> u;
         std::array<int, 3> nb;
         std::array<int, 3> v;
         double tolerance;    // the cross product below which a point is on an edge
+
+        int cornerAt(int vertex) const { return v[0] == vertex ? 0 : v[1] == vertex ? 1 : 2; }
     };
 
     const Mesh *mesh;
     std::vector<Cell> cells;
-    std::vector<Point> u;
     std::vector<double> logH;
     double rhoMin;
     double hMin = 0.0, hMax = 0.0;

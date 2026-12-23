@@ -19,7 +19,7 @@ Split::Split(const Triangulation &T, const Recombination &R, const BoundaryNodes
             vertices_.push_back(T.points()[v]);
         }
 
-    // The node on each edge, those of dS first.
+    // The node on each edge, those of the walls first.
     std::unordered_map<MeshEdgeKey, int, MeshEdgeKeyHash> middle;
     for (size_t c = 0; c < coarse.curves().size(); ++c) {
         const std::vector<int> &n = coarse.curves()[c].nodes;
@@ -32,7 +32,7 @@ Split::Split(const Triangulation &T, const Recombination &R, const BoundaryNodes
         return found.first->second;
     };
 
-    auto split = [&](const int *v, int n) {
+    auto split = [&](const int *v, int n, int region) {
         Point c{0.0, 0.0};
         for (int k = 0; k < n; ++k) c = c + T.points()[v[k]] / n;
         const int centre = static_cast<int>(vertices_.size());
@@ -41,11 +41,13 @@ Split::Split(const Triangulation &T, const Recombination &R, const BoundaryNodes
         for (int k = 0; k < n; ++k) {
             const int after = onEdge(v[k], v[(k + 1) % n]);
             quads_.push_back({id[v[k]], after, centre, before});
+            regions_.push_back(region);
             before = after;
         }
     };
-    for (const auto &q : R.quads()) split(q.data(), 4);
-    for (const Triangle &t : R.triangles()) split(t.data(), 3);
+    for (size_t q = 0; q < R.quads().size(); ++q) split(R.quads()[q].data(), 4, R.regions()[q]);
+    for (size_t t = 0; t < R.triangles().size(); ++t)
+        split(R.triangles()[t].data(), 3, R.regions()[R.quads().size() + t]);
 
     report_.fromQuads = static_cast<int>(R.quads().size());
     report_.fromTriangles = static_cast<int>(R.triangles().size());

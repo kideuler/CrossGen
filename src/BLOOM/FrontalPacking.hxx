@@ -26,6 +26,11 @@ namespace bloom {
 // The spacing is the mean of the sizes at p and at p + h(p) s, so a graded size
 // field grades the lattice.
 //
+// A material interface is a wall like dS (FrameField), with a front to either
+// side of it: a boundary node proposes once from every side of the interfaces it
+// is on, with the frame of that side. The lattices of two regions meet at the
+// nodes they share and have nothing else to do with each other.
+//
 // Departures from the guide's listing, both next to a singularity: a point
 // accepted where the field is unreliable *keeps* the frame it inherited, and
 // proposes with it (the listing recomputes the frame when the point is popped,
@@ -44,7 +49,9 @@ public:
 
     struct Node {
         Point p{0.0, 0.0};
-        Frame frame;       // the frame it proposes with, inherited next to a singularity
+        // The frame it proposes with, inherited next to a singularity. At a
+        // node with several sides, that of the first.
+        Frame frame;
         int parent = -1;   // -1 for a boundary node
         int layer = 0;     // steps from the boundary
     };

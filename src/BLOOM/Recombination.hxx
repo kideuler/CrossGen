@@ -24,20 +24,23 @@ double scaledJacobian(const std::array<Point, 4> &q);
 // quality of its quad. It is no edge of the graph if its quad
 //
 //   - is not strictly convex;
-//   - or is alone at a node of dS that by the guide's step 6 should have two
-//     elements or more, round(angle / 90 degrees). A quad laid flat along a wall
-//     is one: its corner there is the wall's angle, and no smoothing can change
-//     that, while a flat corner inside the domain is a node off its place.
+//   - is in two materials, one triangle on either side of an interface;
+//   - or leaves its region with one element at a boundary node, instead of the
+//     two triangles, where by the guide's step 6 there should be two or more,
+//     round(angle / 90 degrees). A quad laid flat along a wall is one: its
+//     corner there is the wall's angle, and no smoothing can change that, while
+//     a flat corner inside a region is a node off its place. (A node with only
+//     one triangle to begin with has that corner paired or not.)
 //
 // Two right isosceles triangles cost nothing across the hypotenuse and a half
 // across a leg, so on the lattice the optimum is the diagonals Delaunay drew,
 // and everything it has to decide is at the seams.
 //
 // The matching is the cheapest of maximum size. Triangles it leaves out stay
-// triangles: at least one per connected piece with an odd number of them, and
-// otherwise only where no perfect matching exists. The guide's other way,
-// dear extra edges between triangles on neighbouring boundary segments, is not
-// used: such a pair is no quad, and it needs a repair afterwards.
+// triangles: at least one per region with an odd number of them, and otherwise
+// only where no perfect matching exists. The guide's other way, dear extra edges
+// between triangles on neighbouring boundary segments, is not used: such a pair
+// is no quad, and it needs a repair afterwards.
 class Recombination {
 public:
     struct Options {
@@ -64,12 +67,15 @@ public:
     const std::vector<std::array<int, 4>> &quads() const { return quads_; }
     const std::vector<Triangle> &triangles() const { return triangles_; }
     const std::vector<double> &quality() const { return quality_; }   // per quad
+    // The region of each element, the quads first: Mesh::materialComponents' index.
+    const std::vector<int> &regions() const { return regions_; }
     const Report &report() const { return report_; }
 
 private:
     std::vector<std::array<int, 4>> quads_;
     std::vector<Triangle> triangles_;
     std::vector<double> quality_;
+    std::vector<int> regions_;
     Report report_;
 };
 

@@ -23,10 +23,10 @@ namespace bloom {
 // node keeps the number of elements it had, so the irregular nodes of the mesh
 // are the coarse ones and one per triangle.
 //
-// The node on a coarse segment of dS is not its midpoint. It is the node of dS
-// that BoundaryNodes::halved() left out there, so the boundary of the mesh is
-// dS as it was cut at h in the first place, and a wall comes back out of the
-// chords it was packed on. Where it was cut coarsely for its curvature that
+// The node on a coarse segment of dS or an interface is not its midpoint. It is
+// the node that BoundaryNodes::halved() left out there, so the walls of the mesh
+// are the ones that were cut at h in the first place, and come back out of the
+// chords they were packed on. Where it was cut coarsely for its curvature that
 // node can be far enough inside the element for one of its quads to fold;
 // putting that right is the smoother's work.
 class Split {
@@ -46,11 +46,14 @@ public:
     // the four of every coarse quad, node by node, then the three of every
     // coarse triangle.
     const std::vector<std::array<int, 4>> &quads() const { return quads_; }
+    // The region each is in, Mesh::materialComponents' index.
+    const std::vector<int> &regions() const { return regions_; }
     const Report &report() const { return report_; }
 
 private:
     std::vector<Point> vertices_;
     std::vector<std::array<int, 4>> quads_;
+    std::vector<int> regions_;
     Report report_;
 };
 
