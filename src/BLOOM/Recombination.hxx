@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 
+#include "BLOOM/BoundaryNodes.hxx"
 #include "BLOOM/Triangulation.hxx"
 #include "mesh/Mesh.hxx"
 
@@ -20,7 +21,13 @@ double scaledJacobian(const std::array<Point, 4> &q);
 
 // Step 5 of the frontal packing guide: triangles fused in pairs into quads, by
 // an exact minimum-cost matching on the dual graph. A pair costs one minus the
-// quality of its quad, and a pair whose quad is not strictly convex is no edge.
+// quality of its quad. It is no edge of the graph if its quad
+//
+//   - is not strictly convex;
+//   - or is alone at a node of dS that by the guide's step 6 should have two
+//     elements or more, round(angle / 90 degrees). A quad laid flat along a wall
+//     is one: its corner there is the wall's angle, and no smoothing can change
+//     that, while a flat corner inside the domain is a node off its place.
 //
 // Two right isosceles triangles cost nothing across the hypotenuse and a half
 // across a leg, so on the lattice the optimum is the diagonals Delaunay drew,
@@ -49,7 +56,9 @@ public:
         double seconds = 0.0;
     };
 
-    Recombination(const Triangulation &triangulation, const Options &options);
+    // `seeds` is the boundary the triangulation was constrained to, whose nodes
+    // are its first points.
+    Recombination(const Triangulation &triangulation, const BoundaryNodes &seeds, const Options &options);
 
     // Counter-clockwise, in the triangulation's point numbering.
     const std::vector<std::array<int, 4>> &quads() const { return quads_; }

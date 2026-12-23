@@ -1,18 +1,24 @@
 // Run BLOOM (src/BLOOM) on models: ZIPLINE's P1 cross field, dS discretised at
 // the target size, the points frontal packing grows from it, their constrained
-// Delaunay triangulation, and the quads an exact matching makes of it.
+// Delaunay triangulation, and the quads an exact matching makes of it. With
+// --all-quad, all that at twice the size, then split into quads and smoothed.
 //
-//   TestBLOOM <mesh.obj>... [--h f] [--k f] [--rho f] [--parity free|total|curves] [--triangle-cost f]
-//             [--points f.csv] [--triangles f.obj] [--mesh f.obj]
+//   TestBLOOM <mesh.obj>... [--h f] [--all-quad] [--tmop n] [--k f] [--rho f] [--parity free|total|curves]
+//             [--triangle-cost f] [--points f.csv] [--triangles f.obj] [--split f.obj] [--mesh f.obj]
 //   TestBLOOM --selftest
 //
-// --h is the target edge length over the bounding box's diagonal. --points
-// writes one model's points (x, y, d1, h, layer, parent, inherited), --triangles
-// its triangulation and --mesh its quads and leftover triangles.
+// --h is the target edge length over the bounding box's diagonal, --tmop the
+// smoothing sweeps of the all-quad mode (1000; 0 for none). --points writes one
+// model's points (x, y, d1, h, layer, parent, inherited), --triangles its
+// triangulation, --split the all-quad mesh before smoothing and --mesh the final
+// mesh, quads and leftover triangles in the default mode.
 //
 // A model fails if two of its points are closer than the packing promises, if
 // the triangulation has not the count Euler's formula gives or does not cover
-// the boundary polygon, or if the matching is not proved optimal. How regular
+// the boundary polygon, or if the matching is not proved optimal. In all-quad
+// mode it also fails if the split mesh is not conforming, bounded by exactly
+// the segments of dS, of the right Euler number and area and with the irregular
+// nodes Split promises, or if a quad is inverted after smoothing. How regular
 // the lattice and how good the quads came out is printed, not asserted.
 
 #include <algorithm>
@@ -25,6 +31,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -126,13 +133,13 @@ Elements inspect(const BLOOM &b) {
     std::vector<int> valence(P.size(), 0);
     for (const auto &q : R.quads()) for (const int v : q) ++valence[v];
     for (const auto &t : R.triangles()) for (const int v : t) valence[v] = -1000;
-    for (size_t v = b.getBoundary().nodes().size(); v < P.size(); ++v) e.irregular += valence[v] > 0 && valence[v] != 4;
+    for (size_t v = b.getSeeds().nodes().size(); v < P.size(); ++v) e.irregular += valence[v] > 0 && valence[v] != 4;
 
     // The areas: of the boundary polygon, the triangulation, the mesh.
     auto area = [&](int a, int c, int d) { return 0.5 * cross2(P[c] - P[a], P[d] - P[a]); };
     double polygon = 0.0, triangles = 0.0, mesh = 0.0, least = std::numeric_limits<double>::infinity();
     int walls = 0;
-    for (const auto &c : b.getBoundary().curves())
+    for (const auto &c : b.getSeeds().curves())
         for (int i = 0; i < c.segments; ++i, ++walls)
             polygon += 0.5 * cross2(P[c.nodes[i]], P[c.nodes[(i + 1) % c.nodes.size()]]);
     for (const auto &t : T.triangles()) { const double a = area(t[0], t[1], t[2]); triangles += a; least = std::min(least, a); }
@@ -146,6 +153,66 @@ Elements inspect(const BLOOM &b) {
     else if (std::fabs(mesh - polygon) > 1e-9 * polygon) e.fault = "mesh does not cover";
     else if (R.quads().size() * 2 + R.triangles().size() != T.triangles().size()) e.fault = "element count";
     else if (!R.report().optimal) e.fault = "matching not optimal";
+    return e;
+}
+
+struct AllQuad {
+    int irregular = 0;   // interior nodes with other than four quads
+    std::string fault;
+};
+
+// The all-quad mesh, against what it was split out of and dS as cut at h.
+AllQuad inspectSplit(const BLOOM &b) {
+    const auto &V = b.getSplit().vertices();
+    const auto &Q = b.getSplit().quads();
+    const auto &R = b.getRecombination();
+    const auto &T = b.getTriangulation();
+    const size_t walls = b.getBoundary().nodes().size();
+    AllQuad e;
+
+    // Each side of a quad with the domain on its left, and how often. A mesh of
+    // consistently wound quads uses each once, and the one the other way once
+    // too unless it is on dS.
+    std::map<std::pair<int, int>, int> sides;
+    double area = 0.0, polygon = 0.0;
+    std::vector<int> valence(V.size(), 0);
+    for (const auto &q : Q)
+        for (int k = 0; k < 4; ++k) {
+            ++sides[{q[k], q[(k + 1) % 4]}];
+            ++valence[q[k]];
+            area += 0.5 * cross2(V[q[k]], V[q[(k + 1) % 4]]);
+        }
+    bool once = true;
+    size_t open = 0;
+    for (const auto &s : sides) {
+        once = once && s.second == 1;
+        open += !sides.count({s.first.second, s.first.first});
+    }
+    size_t segments = 0;
+    bool onWall = true;
+    for (const auto &c : b.getBoundary().curves())
+        for (int i = 0; i < c.segments; ++i, ++segments) {
+            const int v = c.nodes[i], w = c.nodes[(i + 1) % c.nodes.size()];
+            onWall = onWall && sides.count({v, w}) && !sides.count({w, v});
+            polygon += 0.5 * cross2(V[v], V[w]);
+        }
+    const long edges = (sides.size() + open) / 2;
+    const long euler = static_cast<long>(V.size()) - edges + static_cast<long>(Q.size());
+
+    for (size_t v = walls; v < V.size(); ++v) e.irregular += valence[v] != 4;
+    std::vector<int> elements(T.points().size(), 0);
+    for (const auto &q : R.quads()) for (const int v : q) ++elements[v];
+    for (const auto &t : R.triangles()) for (const int v : t) ++elements[v];
+    int promised = static_cast<int>(R.triangles().size());
+    for (size_t v = b.getSeeds().nodes().size(); v < elements.size(); ++v) promised += elements[v] > 0 && elements[v] != 4;
+
+    if (Q.size() != 4 * R.quads().size() + 3 * R.triangles().size()) e.fault = "split: element count";
+    else if (!once) e.fault = "split: not conforming";
+    else if (!onWall || open != segments) e.fault = "split: boundary is not dS";
+    else if (euler != T.report().euler) e.fault = "split: Euler number";
+    else if (std::fabs(area - polygon) > 1e-9 * polygon) e.fault = "split: does not cover";
+    else if (e.irregular != promised) e.fault = "split: irregular nodes";
+    else if (b.hasSmoothedMesh() && b.getTMOPReport().invertedAfter > 0) e.fault = "inverted after smoothing";
     return e;
 }
 
@@ -224,6 +291,28 @@ void checkLattice(const std::string &name, std::shared_ptr<Mesh> m, double angle
     const auto &R = b.getRecombination();
     check(e.fault.empty() && R.triangles().empty() && e.minQuality > 1.0 - 1e-6,
           name + ": every cell a square quad", std::to_string(R.quads().size()) + " quads" + (e.fault.empty() ? "" : ", " + e.fault));
+}
+
+// The same shapes in all-quad mode: packed at 2 s, so that the split mesh is the
+// lattice of pitch s itself and smoothing it moves nothing.
+void checkAllQuad(const std::string &name, std::shared_ptr<Mesh> m, double angle, double s, int expected) {
+    BLOOM::Options o;
+    o.sizes.assign(m->vertices.size(), s);
+    o.allQuad = true;
+    BLOOM b(m, o);
+    b.run(constantField(*m, angle));
+    double worst = 0.0, moved = 0.0;
+    const auto &V = b.getSplit().vertices();
+    for (size_t i = 0; i < V.size(); ++i) {
+        const double x = V[i][0] * std::cos(angle) + V[i][1] * std::sin(angle);
+        const double y = -V[i][0] * std::sin(angle) + V[i][1] * std::cos(angle);
+        worst = std::max({worst, std::fabs(x / s - std::round(x / s)), std::fabs(y / s - std::round(y / s))});
+        moved = std::max(moved, normP(b.getSmoothedMesh().vertices[i] - V[i]) / s);
+    }
+    const AllQuad e = inspectSplit(b);
+    check(static_cast<int>(V.size()) == expected && worst < 1e-9 && moved < 1e-6 && e.irregular == 0 && e.fault.empty(),
+          name + ": all-quad, the same lattice, and TMOP leaves it be",
+          std::to_string(b.getSplit().quads().size()) + " quads" + (e.fault.empty() ? "" : ", " + e.fault));
 }
 
 // The solver against every matching there is, on small random graphs: sparse
@@ -387,7 +476,55 @@ void testSpacing() {
         bool even = e.getBoundary().nodes().size() % 2 == 0;
         if (parity == bloom::BoundaryNodes::Parity::EvenCurves)
             for (const auto &c : e.getBoundary().curves()) even = even && c.segments % 2 == 0;
-        check(even, parity == bloom::BoundaryNodes::Parity::EvenTotal ? "parity: an even boundary" : "parity: even curves");
+        if (parity == bloom::BoundaryNodes::Parity::EvenCurves) even = even && e.getBoundary().halved().nodes().size() % 2 == 0;
+        check(even, parity == bloom::BoundaryNodes::Parity::EvenTotal ? "parity: an even boundary"
+                                                                      : "parity: even curves, and an even half of them");
+    }
+
+    // The all-quad mode on the graded square: smoothing is to keep the grading,
+    // and one mean size for all would flatten it.
+    o.allQuad = true;
+    BLOOM a(m, o);
+    a.run(constantField(*m, 0.0));
+    const AllQuad f = inspectSplit(a);
+    double worst = 1.0;
+    const mesh::QuadMesh &q4 = a.getSmoothedMesh();
+    for (int i = 0; i < static_cast<int>(q4.quads.size()); ++i) {
+        double x = 0.0;
+        for (const int v : q4.quads[i]) x += 0.25 * q4.vertices[v][0];
+        const double r = std::sqrt(q4.signedArea(i)) / (0.02 * std::pow(10.0, x));
+        worst = std::max({worst, r, 1.0 / r});
+    }
+    check(f.fault.empty() && worst < 2.0, "graded square: all-quad, and still graded after TMOP",
+          f.fault.empty() ? "a quad's size is within " + std::to_string(worst) + " of h" : f.fault);
+}
+
+// A ring between two regular polygons, one background edge to a side: the
+// corners of the inner one are a circle's samples or a polygon's own, and only
+// their turning says which.
+void testCorners() {
+    for (const int n : {15, 6}) {
+        std::vector<Point> V;
+        std::vector<Triangle> T;
+        const int layers = 6;
+        for (int l = 0; l <= layers; ++l)
+            for (int i = 0; i < n; ++i) V.push_back(Point{std::cos(2 * M_PI * i / n), std::sin(2 * M_PI * i / n)} * (1.0 + 0.4 * l));
+        for (int l = 0; l < layers; ++l)
+            for (int i = 0; i < n; ++i) {
+                const int a = l * n + i, b = l * n + (i + 1) % n;
+                T.push_back({a, a + n, b});
+                T.push_back({b, a + n, b + n});
+            }
+        const auto m = std::make_shared<Mesh>(V, T);
+        bloom::BoundaryNodes::Options o;
+        o.parity = bloom::BoundaryNodes::Parity::EvenCurves;
+        const bloom::BoundaryNodes B(*m, std::vector<double>(V.size(), 1.0), o);
+        int curves = 0, segments = 0;
+        for (const auto &c : B.curves())
+            if (normP(B.nodes()[c.nodes[0]].p) < 1.5) { ++curves; segments += c.segments; }
+        check(n == 15 ? curves == 1 && segments == 6 : curves == 6 && segments == 12,
+              n == 15 ? "corners: a hole of 15 edges is a circle" : "corners: a hole of 6 edges is a hexagon",
+              std::to_string(curves) + " curves, " + std::to_string(segments) + " segments");
     }
 }
 
@@ -402,7 +539,13 @@ int run() {
                  21 * 21 - 100);
     checkLattice("square ring", grid(30, 30, 3.0, 3.0, 0.0,
                  [](double x, double y) { return !(x > 1 && x < 2 && y > 1 && y < 2); }), 0.0, 0.1, 31 * 31 - 81);
+    checkAllQuad("unit square", grid(17, 17, 1.0, 1.0, 0.0, whole), 0.0, 0.05, 441);
+    checkAllQuad("L-shape", grid(20, 20, 2.0, 2.0, 0.0, [](double x, double y) { return x < 1 || y < 1; }), 0.0, 0.05,
+                 41 * 41 - 400);
+    checkAllQuad("square ring turned 0.4", grid(30, 30, 3.0, 3.0, 0.4,
+                 [](double x, double y) { return !(x > 1 && x < 2 && y > 1 && y < 2); }), 0.4, 0.05, 61 * 61 - 361);
     testSpacing();
+    testCorners();
     std::cout << (failures ? "FAILED\n" : "all passed\n");
     return failures ? 1 : 0;
 }
@@ -414,18 +557,21 @@ int run() {
 int main(int argc, char **argv) {
     BLOOM::Options options;
     std::vector<std::string> meshes;
-    std::string points, triangles, quads;
+    std::string points, triangles, splitMesh, finalMesh;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return (i + 1 < argc) ? argv[++i] : ""; };
         if (a == "--selftest") return selftest::run();
         else if (a == "--h") options.spacing = std::atof(next().c_str());
+        else if (a == "--all-quad") options.allQuad = true;
+        else if (a == "--tmop") options.tmop.maxSweeps = std::atoi(next().c_str());
         else if (a == "--k") options.packing.k = std::atof(next().c_str());
         else if (a == "--rho") options.rhoMin = std::atof(next().c_str());
         else if (a == "--triangle-cost") options.recombination.triangleCost = std::atof(next().c_str());
         else if (a == "--points") points = next();
         else if (a == "--triangles") triangles = next();
-        else if (a == "--mesh") quads = next();
+        else if (a == "--split") splitMesh = next();
+        else if (a == "--mesh") finalMesh = next();
         else if (a == "--parity") {
             const std::string p = next();
             using Parity = bloom::BoundaryNodes::Parity;
@@ -434,16 +580,21 @@ int main(int argc, char **argv) {
         else meshes.push_back(a);
     }
     if (meshes.empty()) {
-        std::cerr << "Usage: " << argv[0] << " [--h f] [--k f] [--rho f] [--parity free|total|curves] [--triangle-cost f] "
-                     "[--points f.csv] [--triangles f.obj] [--mesh f.obj] <mesh.obj> [more.obj ...]\n       " << argv[0] << " --selftest\n";
+        std::cerr << "Usage: " << argv[0] << " [--h f] [--all-quad] [--tmop n] [--k f] [--rho f] [--parity free|total|curves] "
+                     "[--triangle-cost f] [--points f.csv] [--triangles f.obj] [--split f.obj] [--mesh f.obj] <mesh.obj> [more.obj ...]\n"
+                     "       " << argv[0] << " --selftest\n";
         return 1;
     }
-    if (meshes.size() > 1 && !(points.empty() && triangles.empty() && quads.empty()))
-        std::cerr << "note: --points/--triangles/--mesh are written for one model only\n";
+    if (meshes.size() > 1 && !(points.empty() && triangles.empty() && splitMesh.empty() && finalMesh.empty()))
+        std::cerr << "note: --points/--triangles/--split/--mesh are written for one model only\n";
 
-    std::printf("%-14s %6s %6s %5s %7s %8s %5s %7s %5s %7s %6s %6s %6s %7s %8s %6s %7s\n", "model", "bound", "inter",
+    std::printf("%-14s %6s %6s %5s %7s %8s %5s %7s %5s %7s %6s %6s %6s %7s %8s %6s %7s", "model", "bound", "inter",
                 "sing", "min sep", "lattice", "gap", "quads", "tris", "mean q", "min q", "min J", "irreg", "pack ms",
                 "Delau ms", "loose", "pair ms");
+    // All of that is then about the mesh at 2 h, and this about what became of it.
+    if (options.allQuad)
+        std::printf(" | %6s %6s %16s %16s %6s %7s", "split", "irreg", "min J", "mean J", "sweeps", "TMOP ms");
+    std::printf("\n");
     int failed = 0;
     for (const std::string &path : meshes) {
         std::string name = path.substr(path.find_last_of('/') + 1);
@@ -457,23 +608,35 @@ int main(int argc, char **argv) {
             b.run(zipline.getField().u_k);
             const auto &T = b.getTriangulation().report();
             const auto &R = b.getRecombination();
-            const double packing = seconds(t0) - T.seconds - R.report().seconds;
+            const auto &S = b.getTMOPReport();
+            const double packing = seconds(t0) - T.seconds - R.report().seconds - S.seconds -
+                                   (options.allQuad ? b.getSplit().report().seconds : 0.0);
             const Quality q = measure(b);
             const Elements e = inspect(b);
+            const AllQuad a = options.allQuad ? inspectSplit(b) : AllQuad();
             const auto &r = b.getPacking().report();
-            const std::string fault = q.separation < options.packing.k * (1.0 - 1e-9) ? "points too close" : e.fault;
+            const std::string fault = q.separation < options.packing.k * (1.0 - 1e-9) ? "points too close"
+                                      : e.fault.empty() ? a.fault : e.fault;
             failed += !fault.empty();
-            std::printf("%-14s %6d %6d %5zu %7.3f %7.1f%% %5.2f %7zu %5zu %7.3f %6.3f %6.3f %6d %7.1f %8.1f %6d %7.1f%s%s\n",
+            std::printf("%-14s %6d %6d %5zu %7.3f %7.1f%% %5.2f %7zu %5zu %7.3f %6.3f %6.3f %6d %7.1f %8.1f %6d %7.1f",
                         name.c_str(), r.boundary, r.interior, zipline.getField().singularTriangles.size(), q.separation,
                         100.0 * q.lattice, q.gap, R.quads().size(), R.triangles().size(), e.meanQuality, e.minQuality,
                         e.minJacobian, e.irregular, 1e3 * packing, 1e3 * T.seconds, R.report().startUnmatched,
-                        1e3 * R.report().seconds, T.outside ? "  points outside" : "",
-                        fault.empty() ? "" : ("  FAIL: " + fault).c_str());
+                        1e3 * R.report().seconds);
+            if (options.allQuad) std::printf(" | %6zu %6d", b.getSplit().quads().size(), a.irregular);
+            if (b.hasSmoothedMesh())
+                std::printf(" %6.3f -> %6.3f %6.3f -> %6.3f %6d %7.0f", S.minScaledJacobianBefore, S.minScaledJacobianAfter,
+                            S.meanScaledJacobianBefore, S.meanScaledJacobianAfter, S.sweeps, 1e3 * S.seconds);
+            std::printf("%s%s\n", T.outside ? "  points outside" : "", fault.empty() ? "" : ("  FAIL: " + fault).c_str());
             if (meshes.size() == 1) {
                 const auto &P = b.getTriangulation().points();
+                const bool split = options.allQuad;
+                const std::vector<Point> &F = b.hasSmoothedMesh() ? b.getSmoothedMesh().vertices : split ? b.getSplit().vertices() : P;
                 if ((!points.empty() && !writePoints(b, points)) ||
                     (!triangles.empty() && !writeOBJ(P, {}, b.getTriangulation().triangles(), triangles)) ||
-                    (!quads.empty() && !writeOBJ(P, R.quads(), R.triangles(), quads))) {
+                    (split && !splitMesh.empty() && !writeOBJ(b.getSplit().vertices(), b.getSplit().quads(), {}, splitMesh)) ||
+                    (!finalMesh.empty() && !(split ? writeOBJ(F, b.getSplit().quads(), {}, finalMesh)
+                                                   : writeOBJ(P, R.quads(), R.triangles(), finalMesh)))) {
                     std::cerr << "could not write an output file\n";
                     ++failed;
                 }

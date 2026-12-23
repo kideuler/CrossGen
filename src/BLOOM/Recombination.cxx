@@ -29,28 +29,33 @@ double scaledJacobian(const std::array<Point, 4> &q) {
     return least;
 }
 
-Recombination::Recombination(const Triangulation &T, const Options &options) {
+Recombination::Recombination(const Triangulation &T, const BoundaryNodes &seeds, const Options &options) {
     const auto start = std::chrono::steady_clock::now();
     // The solver works in integers. The guide's thousandths would do, but finer
     // steps cost nothing and tell more near-square cells apart.
     constexpr double kUnit = 1e6;
-    // Two triangles side by side on a straight wall make a quad with a corner of
-    // 180 degrees, and rounding makes it a hair convex as often as not. That is
-    // a triangle with a fourth node on its side, and no smoothing can open it.
+    // Three nodes in line, to rounding. Two such quads can meet at a node with
+    // nothing else around it, each the other's half turn, and rounding can call
+    // both of them convex.
     constexpr double kFlat = 1e-6;
 
     const auto &tri = T.triangles();
     const auto &P = T.points();
+    const auto &across = T.neighbours();
+    auto alone = [&](int v) { return seeds.nodes()[v].angle < 0.75 * M_PI; };
     std::vector<MinCostMatching::Edge> edges;
     std::vector<std::array<int, 4>> quadOf;
     std::vector<double> qualityOf;
     for (int t = 0; t < static_cast<int>(tri.size()); ++t)
         for (int k = 0; k < 3; ++k) {
-            const int o = T.neighbours()[t][k];
+            const int o = across[t][k];
             if (o < t) continue;
             // t = (a, b, c) and o = (b, a, d) make (a, d, b, c).
             const int a = tri[t][k], b = tri[t][(k + 1) % 3], c = tri[t][(k + 2) % 3];
-            const int d = tri[o][0] + tri[o][1] + tri[o][2] - a - b;
+            const int m = across[o][0] == t ? 0 : across[o][1] == t ? 1 : 2, d = tri[o][(m + 2) % 3];
+            // Both sides at a, or at b, on dS: nothing else is there.
+            if (across[t][(k + 2) % 3] < 0 && across[o][(m + 1) % 3] < 0 && !alone(a)) continue;
+            if (across[t][(k + 1) % 3] < 0 && across[o][(m + 2) % 3] < 0 && !alone(b)) continue;
             const std::array<int, 4> quad{a, d, b, c};
             const double q = quadQuality({P[a], P[d], P[b], P[c]});
             if (!(q > kFlat)) continue;

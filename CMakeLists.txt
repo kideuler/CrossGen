@@ -280,6 +280,8 @@ add_library(PolyVector SHARED
     src/BLOOM/MinCostMatching.cxx
     src/BLOOM/Recombination.hxx
     src/BLOOM/Recombination.cxx
+    src/BLOOM/Split.hxx
+    src/BLOOM/Split.cxx
     src/BLOOM/BLOOM.hxx
     src/BLOOM/BLOOM.cxx
     src/QUARRY/Basins.hxx
@@ -320,8 +322,8 @@ target_link_libraries(TestCutMesh PRIVATE PolyVector)
 add_executable(TestSKELETON src/utils/TestSKELETON.cxx)
 target_link_libraries(TestSKELETON PRIVATE PolyVector)
 
-# BLOOM: frontal parallelogram packing (src/BLOOM), the points of a quad mesh
-# grown inward from dS along ZIPLINE's first cross field
+# BLOOM: frontal parallelogram packing (src/BLOOM), a quad mesh grown inward
+# from dS along ZIPLINE's first cross field
 add_executable(TestBLOOM src/utils/TestBLOOM.cxx)
 target_link_libraries(TestBLOOM PRIVATE PolyVector)
 
@@ -622,13 +624,21 @@ add_test(NAME ZIPLINE_SelfTest COMMAND TestZIPLINE --selftest)
 add_test(NAME SKELETON_SelfTest COMMAND TestSKELETON --selftest)
 
 # BLOOM's search structures against exhaustive search, the square lattice exact
-# on a square, a turned square, an L and a square ring, a graded size field,
-# parity; then a few corpus models, each point no nearer another than promised.
+# on a square, a turned square, an L and a square ring, in both modes, a graded
+# size field, parity, corners; then a few corpus models, each point no nearer
+# another than promised, and a few in all-quad mode, two of them split into a
+# mesh with an inverted quad that TMOP has to untangle.
 add_test(NAME BLOOM_SelfTest COMMAND TestBLOOM --selftest)
 add_test(NAME BLOOM_Points
          COMMAND TestBLOOM ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom001.obj
                  ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom012.obj
                  ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom033.obj)
+add_test(NAME BLOOM_AllQuad
+         COMMAND TestBLOOM --all-quad --tmop 200 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom001.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom009.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom012.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom033.obj
+                 ${CMAKE_CURRENT_SOURCE_DIR}/data/meshes/singlemat/geom035.obj)
 
 # QUARRY on synthetic domains (a rectangle, an L, a square round a square hole, a disk, a plate with a round hole),
 # each on the true chart distance fields of its ZIPLINE layout and on the same fields with smooth noise added, as a

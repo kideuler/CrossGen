@@ -1,6 +1,7 @@
 #include "BLOOM/BLOOM.hxx"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #include "ZIPLINE/ZIPLINE.hxx"
@@ -31,11 +32,73 @@ void BLOOM::run() {
 
 void BLOOM::run(const Eigen::VectorXcd &field) {
     u = field;
-    frames = std::make_unique<bloom::FrameField>(*mesh, u, sizes, options.rhoMin);
-    boundary = std::make_unique<bloom::BoundaryNodes>(*mesh, sizes, options.boundary);
-    packing = std::make_unique<bloom::FrontalPacking>(*frames, boundary->nodes(), options.packing);
+    coarse.reset();
+    split.reset();
+    smoothedMesh.reset();
+    tmopReport = mesh::TMOP::Report();
+
+    std::vector<double> packed = sizes;
+    bloom::BoundaryNodes::Options bo = options.boundary;
+    bloom::Recombination::Options ro = options.recombination;
+    if (options.allQuad) {
+        for (double &h : packed) h *= 2.0;
+        bo.parity = bloom::BoundaryNodes::Parity::EvenCurves;
+        if (ro.triangleCost < 0.0) ro.triangleCost = 1.0;
+    }
+    boundary = std::make_unique<bloom::BoundaryNodes>(*mesh, sizes, bo);
+    if (options.allQuad) coarse = std::make_unique<bloom::BoundaryNodes>(boundary->halved());
+
+    frames = std::make_unique<bloom::FrameField>(*mesh, u, packed, options.rhoMin);
+    packing = std::make_unique<bloom::FrontalPacking>(*frames, getSeeds().nodes(), options.packing);
     std::vector<Point> points;
     for (const auto &n : packing->nodes()) points.push_back(n.p);
-    triangulation = std::make_unique<bloom::Triangulation>(std::move(points), boundary->curves());
-    recombination = std::make_unique<bloom::Recombination>(*triangulation, options.recombination);
+    triangulation = std::make_unique<bloom::Triangulation>(std::move(points), getSeeds().curves());
+    recombination = std::make_unique<bloom::Recombination>(*triangulation, getSeeds(), ro);
+    if (!options.allQuad) return;
+
+    split = std::make_unique<bloom::Split>(*triangulation, *recombination, *boundary, *coarse);
+    if (options.tmop.maxSweeps > 0) smooth();
+}
+
+void BLOOM::smooth() {
+    // The corners of the model are the ends of BoundaryNodes' curves, so they
+    // are pinned as such, and every other node of dS slides: how far the
+    // polygon happens to turn at one says how small a hole is, not that it has
+    // a corner there.
+    mesh::QuadMesh::Options mo;
+    mo.cornerAngle = 180.0;
+    mo.keepOrientation = true;   // a quad folded right over is TMOP's to untangle
+    smoothedMesh = std::make_unique<mesh::QuadMesh>(split->vertices(), split->quads(), std::vector<int>(), mo);
+    for (const auto &c : boundary->curves())
+        if (!c.closed) { smoothedMesh->pinVertex(c.nodes.front()); smoothedMesh->pinVertex(c.nodes.back()); }
+    smoothedMesh->classifyNodes();
+    smoothedMesh->buildFeatureCurves();
+    smoothedMesh->computeSlideTangents();
+
+    mesh::TMOP::Options to = options.tmop;
+    if (*std::max_element(sizes.begin(), sizes.end()) > (1.0 + 1e-9) * *std::min_element(sizes.begin(), sizes.end())) {
+        // h at the centre of each quad, a quarter of the way into its element,
+        // all scaled so that the squares would cover the domain exactly. The
+        // packing's nodes carry the size they were placed with.
+        to.target = mesh::TMOP::TargetPerQuadSize;
+        to.perQuadSize.clear();
+        double squares = 0.0, area = 0.0;
+        auto sizesIn = [&](const int *v, int n) {
+            auto at = [&](int k) { return packing->nodes()[v[(k + n) % n]].frame.h; };
+            double mean = 0.0;
+            for (int k = 0; k < n; ++k) mean += at(k) / n;
+            for (int k = 0; k < n; ++k) {
+                to.perQuadSize.push_back(0.25 * (at(k) + 0.5 * (at(k) + at(k + 1)) + mean + 0.5 * (at(k) + at(k - 1))));
+                squares += to.perQuadSize.back() * to.perQuadSize.back();
+            }
+        };
+        for (const auto &q : recombination->quads()) sizesIn(q.data(), 4);
+        for (const Triangle &t : recombination->triangles()) sizesIn(t.data(), 3);
+        for (size_t q = 0; q < split->quads().size(); ++q) area += smoothedMesh->signedArea(static_cast<int>(q));
+        for (double &h : to.perQuadSize) h *= std::sqrt(area / squares);
+    }
+
+    mesh::TMOP smoother(*smoothedMesh, to);
+    smoother.run();
+    tmopReport = smoother.getReport();
 }
