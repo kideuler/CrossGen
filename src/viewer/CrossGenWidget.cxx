@@ -32,6 +32,7 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QTimer>
@@ -355,25 +356,33 @@ const char *kModeMenu =
 
 // ── constructor ───────────────────────────────────────────────────────────────
 
-CrossGenWidget::CrossGenWidget(const std::string &meshPath, QWidget *parent)
+CrossGenWidget::CrossGenWidget(const std::string &modelPath, double h, QWidget *parent)
     : QOpenGLWidget(parent)
 {
-    mesh_ = std::make_shared<Mesh>(meshPath);
+    const QString suffix = QFileInfo(QString::fromStdString(modelPath)).suffix().toLower();
+    if (suffix == "step" || suffix == "stp") {
+        domain_ = geom::PlanarDomain::readSTEP(modelPath).normalised();
+        domainCurves_ = viewer::domainCurves(*domain_);
+        const std::array<geom::Vec<2>, 2> box = domain_->bounds();
+        bounds_.minx = box[0][0]; bounds_.miny = box[0][1];
+        bounds_.maxx = box[1][0]; bounds_.maxy = box[1][1];
+        if (h > 0.0) meshDomain(h);
+    } else {
+        mesh_ = std::make_shared<Mesh>(modelPath);
+        bounds_  = viewer::computeBounds(*mesh_);
+        avgEdge_ = viewer::averageTriangleEdgeLength(*mesh_);
+        scale_   = 0.7 * avgEdge_;
+    }
 
     // Where the figures go, and what they are called. The directory is only
     // created when the first one is written, so a session that never presses
     // 's' leaves nothing behind.
-    modelName_ = QFileInfo(QString::fromStdString(meshPath)).completeBaseName()
+    modelName_ = QFileInfo(QString::fromStdString(modelPath)).completeBaseName()
                      .toStdString();
     if (modelName_.empty()) modelName_ = "model";
     figureDir_ = qEnvironmentVariableIsSet("CROSSGEN_FIGURE_DIR")
                      ? qEnvironmentVariable("CROSSGEN_FIGURE_DIR")
                      : QStringLiteral("figures");
-
-    // Compute view bounds
-    bounds_  = viewer::computeBounds(*mesh_);
-    avgEdge_ = viewer::averageTriangleEdgeLength(*mesh_);
-    scale_   = 0.7 * avgEdge_;
 
     double dx  = bounds_.maxx - bounds_.minx;
     double dy  = bounds_.maxy - bounds_.miny;
@@ -391,12 +400,7 @@ CrossGenWidget::CrossGenWidget(const std::string &meshPath, QWidget *parent)
 
     // Console setup
     console_.setMaxLines(8);
-    {
-        std::ostringstream oss;
-        oss << "Loaded mesh: " << mesh_->triangles.size() << " triangles, "
-            << mesh_->vertices.size() << " vertices";
-        console_.log(oss.str());
-    }
+    logMesh();
 
     // Timer drives continuous repaints (animation + general refresh)
     timer_ = new QTimer(this);
@@ -405,7 +409,112 @@ CrossGenWidget::CrossGenWidget(const std::string &meshPath, QWidget *parent)
 
     setFocusPolicy(Qt::StrongFocus);
 
-    std::cerr << "[Viewer] Phase " << phaseName(phase_) << " (" << kModeMenu << ")\n";
+    if (mesh_)
+        std::cerr << "[Viewer] Phase " << phaseName(phase_) << " (" << kModeMenu << ")\n";
+    else
+        std::cerr << "[Viewer] Phase 0) geometry (press 'c' to mesh it)\n";
+}
+
+// ── the model and its mesh ────────────────────────────────────────────────────
+
+void CrossGenWidget::meshDomain(double h) {
+    const geom::PlanarMesh pm = domain_->triangulate(h);
+    std::vector<Point> points;
+    points.reserve(pm.points.size());
+    for (const geom::Vec<2> &p : pm.points) points.push_back(Point{p[0], p[1]});
+    mesh_    = std::make_shared<Mesh>(points, pm.triangles, pm.materials);
+    domainH_ = h;
+    // What the glyphs and the defaults of the dialogs are scaled by. The view
+    // is the model's, not the mesh's, and stays where it is.
+    avgEdge_ = viewer::averageTriangleEdgeLength(*mesh_);
+    scale_   = 0.7 * avgEdge_;
+}
+
+void CrossGenWidget::logMesh() {
+    std::ostringstream oss;
+    if (domain_) {
+        int interfaces = 0;
+        for (const viewer::DomainCurve &c : domainCurves_) interfaces += c.otherMaterial != 0;
+        oss << "Loaded model: " << domain_->regions().size() << " region(s), "
+            << domainCurves_.size() << " curve(s), " << interfaces << " of them shared";
+        console_.log(oss.str());
+        oss.str("");
+        if (mesh_) oss << "Meshed at h = " << domainH_ << ": ";
+    } else {
+        oss << "Loaded mesh: ";
+    }
+    if (!mesh_) return;
+    oss << mesh_->triangles.size() << " triangles, " << mesh_->vertices.size() << " vertices";
+    console_.log(oss.str());
+}
+
+bool CrossGenWidget::promptDomainMesh() {
+    if (!domain_ || mode_ != Mode::Unselected) return false;
+
+    double area = 0.0;
+    for (const geom::PlanarDomain::Region &r : domain_->regions()) area += r.face.area();
+    double shortest = std::numeric_limits<double>::infinity();
+    for (const viewer::DomainCurve &c : domainCurves_) {
+        double length = 0.0;
+        for (size_t i = 1; i < c.points.size(); ++i)
+            length += std::hypot(c.points[i][0] - c.points[i - 1][0], c.points[i][1] - c.points[i - 1][1]);
+        shortest = std::min(shortest, length);
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QString::fromUtf8("Triangle mesh of the model"));
+
+    auto *hBox = new QDoubleSpinBox(&dlg);
+    hBox->setRange(0.001, 1.0);
+    hBox->setDecimals(4);
+    hBox->setSingleStep(0.005);
+    hBox->setValue(domainH_);
+    hBox->setToolTip(
+        "Target length of a triangle's edge. The model is scaled so that its\n"
+        "longer side spans [-1, 1], and this is a length there: 0.02 is what\n"
+        "Mesh2D's np = 100 gives, the h of the corpus in data/meshes.");
+
+    auto *derived = new QLabel(&dlg);
+    derived->setTextFormat(Qt::PlainText);
+    auto updateDerived = [hBox, derived, area, shortest]() {
+        const double h = hBox->value();
+        std::ostringstream oss;
+        oss << "about " << std::llround(area / (0.25 * std::sqrt(3.0) * h * h)) << " triangles\n"
+            << std::fixed << std::setprecision(1) << "shortest curve = " << shortest / h << " h";
+        derived->setText(QString::fromStdString(oss.str()));
+    };
+    QObject::connect(hBox, &QDoubleSpinBox::valueChanged, &dlg, updateDerived);
+    updateDerived();
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText("Mesh");
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    auto *form = new QFormLayout(&dlg);
+    form->addRow("mesh size h", hBox);
+    form->addRow("implied mesh", derived);
+    form->addRow(buttons);
+
+    while (dlg.exec() == QDialog::Accepted) {
+        try {
+            const auto t0 = Clock::now();
+            meshDomain(hBox->value());
+            const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+            std::ostringstream oss;
+            oss << "Meshed at h = " << domainH_ << ": " << mesh_->triangles.size() << " triangles, "
+                << mesh_->vertices.size() << " vertices in " << formatMs(ms);
+            console_.log(oss.str());
+            std::cerr << "[Viewer] " << oss.str() << "\n[Viewer] Phase " << phaseName(phase_) << " ("
+                      << kModeMenu << ")\n";
+            update();
+            return true;
+        } catch (const std::exception &e) {
+            console_.log(std::string("[Mesh] FAILED: ") + e.what());
+            QMessageBox::warning(this, "CrossGen Viewer", QString::fromUtf8(e.what()));
+        }
+    }
+    return false;
 }
 
 // ── QOpenGLWidget overrides ───────────────────────────────────────────────────
@@ -445,6 +554,15 @@ void CrossGenWidget::paintGL() {
 }
 
 void CrossGenWidget::drawScene() {
+    if (!mesh_) {
+        // Not meshed yet, so no method can have been chosen: the model alone.
+        viewer::drawAxis(view_);
+        viewer::drawDomainCurves(domainCurves_);
+        renderOverlay("press 'c' to mesh the model\n"
+                      "right-drag to pan, scroll to zoom\npress 'q' to quit");
+        return;
+    }
+
     // Choose render path
     bool isMBOStepping = (mode_ == Mode::ZIPLINE &&
                           ziplinePhase_ == ZIPLINEPhase::Stepping &&
@@ -482,6 +600,11 @@ void CrossGenWidget::onTimer() {
 void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
     if (event->isAutoRepeat()) return;
 
+    // Choosing a method before there is a mesh asks for the h first, and goes on
+    // to the method with the mesh; cancelling leaves the method unchosen.
+    if (!mesh_ && event->key() >= Qt::Key_0 && event->key() <= Qt::Key_9 && !promptDomainMesh())
+        return;
+
     switch (event->key()) {
     case Qt::Key_Q:
     case Qt::Key_Escape:
@@ -499,6 +622,10 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
                 runOASIS();
         } else if (mode_ != Mode::Unselected) {
             advancePhase();
+        } else {
+            // Before a method is chosen, the mesh is the phase: 'c' makes it,
+            // and makes it again at another h.
+            promptDomainMesh();
         }
         break;
 
@@ -1189,14 +1316,12 @@ void CrossGenWidget::doReset() {
 
     console_.clear();
     console_.setMaxLines(8);
-    {
-        std::ostringstream oss;
-        oss << "Loaded mesh: " << mesh_->triangles.size() << " triangles, "
-            << mesh_->vertices.size() << " vertices";
-        console_.log(oss.str());
-    }
+    logMesh();
     console_.log("[Reset] Restarted viewer.");
-    std::cerr << "[Viewer] Reset. Phase " << phaseName(phase_) << " (" << kModeMenu << ")\n";
+    if (mesh_)
+        std::cerr << "[Viewer] Reset. Phase " << phaseName(phase_) << " (" << kModeMenu << ")\n";
+    else
+        std::cerr << "[Viewer] Reset. Phase 0) geometry (press 'c' to mesh it)\n";
 }
 
 // ── OASIS parameter dialog ───────────────────────────────────────────────────
@@ -7261,6 +7386,7 @@ void CrossGenWidget::runSKELETONMesh() {
 // ── lazy computations ────────────────────────────────────────────────────────
 
 void CrossGenWidget::runComputations() {
+    if (!mesh_) return;
     // ── ZIPLINE: Initialize CrossField ────────────────────────────────────────
     if (mode_ == Mode::ZIPLINE && ziplinePhase_ >= ZIPLINEPhase::CrossField && !ziplineField()) {
         // Stage 0b first, as TestZIPLINE runs it (ZIPLINE::findInterfaces): the
@@ -9146,13 +9272,14 @@ void CrossGenWidget::renderNormal() {
              : std::string());
 
     if (mode_ == Mode::Unselected) {
-        renderOverlay("press '1' for PolyVector mode\npress '2' for ZIPLINE mode\n"
+        renderOverlay(((domain_ ? std::string("press 'c' to mesh again at another h\n") : std::string()) +
+                      "press '1' for PolyVector mode\npress '2' for ZIPLINE mode\n"
                       "press '3' for SKELETON mode\npress '4' for TORSION mode\n"
                       "press '5' for OASIS mode\npress '6' for UMBER mode\n"
                       "press '7' for MERIDIAN mode\npress '8' for ATLAS mode\n"
                       "press '9' for ORACLE mode\npress '0' for SQuadGen mode\n"
                       "right-drag to pan, scroll to zoom\n"
-                      "press 'r' to restart\npress 'q' to quit");
+                      "press 'r' to restart\npress 'q' to quit").c_str());
     } else if (mode_ == Mode::ATLAS && atlasPhase_ == ATLASPhase::Smoothed) {
         renderOverlay((meridianKeys +
                        "press 'c' to smooth again at other TMOP settings\n"
@@ -9460,7 +9587,7 @@ QString CrossGenWidget::nextFigurePath(const char *extension) const {
     case Mode::ORACLE:     phase = oraclePhaseName(oraclePhase_);        break;
     case Mode::SQUADGEN:   phase = squadgenPhaseName(squadgenPhase_);    break;
     case Mode::PolyVector:
-    case Mode::Unselected:  phase = phaseName(phase_);                   break;
+    case Mode::Unselected: phase = mesh_ ? phaseName(phase_) : "0) geometry"; break;
     }
 
     QString stage = slug(QString::fromLatin1(modeName(mode_)), 24);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "viewer/ViewerTypes.hxx"
+#include "viewer/Geometry.hxx"
 #include "viewer/GL.hxx"
 
 #include <array>
@@ -64,6 +65,11 @@ private:
 };
 
 void drawMesh(const Mesh &m);
+
+// The curves of a STEP model before it is meshed, in the colours drawMesh()
+// gives the mesh's edges along them: dS in its region's material, an interface
+// in the highlight.
+void drawDomainCurves(const std::vector<DomainCurve> &curves);
 
 // Draw the mesh wireframe as a translucent overlay, for laying edges over
 // filled geometry (a scalar field) without burying it. Relies on the blending

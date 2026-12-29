@@ -793,6 +793,8 @@ void testPlanarDomain() {
     }
     check(manifold && std::fabs(boundary - 6.0) < 1e-6 && std::fabs(interface - 1.0) < 1e-6,
           "it conforms: the free edges make the outline and the two materials meet along the shared edge");
+    check(std::is_sorted(mesh.materials.begin(), mesh.materials.end()),
+          "the triangles come material by material, as an .obj of them has them");
     check(longest <= h * (1 + 1e-6), "no edge on either is longer than h (" + std::to_string(longest / h) + " h)");
     check(std::find(used.begin(), used.end(), 0) == used.end(), "every point is used by a triangle");
 

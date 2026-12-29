@@ -34,6 +34,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -267,7 +268,21 @@ PlanarMesh PlanarDomain::triangulate(double h) const {
     if (area < 0.0) {
         for (std::array<int, 3> &t : out.triangles) std::swap(t[1], t[2]);
     }
-    return out;
+
+    std::vector<std::size_t> order(out.triangles.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return out.materials[a] < out.materials[b];
+    });
+    PlanarMesh sorted;
+    sorted.points = std::move(out.points);
+    sorted.triangles.reserve(order.size());
+    sorted.materials.reserve(order.size());
+    for (const std::size_t t : order) {
+        sorted.triangles.push_back(out.triangles[t]);
+        sorted.materials.push_back(out.materials[t]);
+    }
+    return sorted;
 }
 
 } // namespace geom

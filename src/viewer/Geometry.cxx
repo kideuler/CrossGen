@@ -57,4 +57,34 @@ double averageTriangleEdgeLength(const Mesh &m) {
     return sum / static_cast<double>(m.triangles.size());
 }
 
+std::vector<DomainCurve> domainCurves(const geom::PlanarDomain &domain) {
+    std::vector<DomainCurve> curves;
+    std::vector<geom::Edge> edges;   // edges[i] is what curves[i] samples
+    for (const geom::PlanarDomain::Region &region : domain.regions()) {
+        for (const geom::Edge &e : region.face.edges()) {
+            const auto seen = std::find_if(edges.begin(), edges.end(),
+                                           [&](const geom::Edge &o) { return o.isSame(e); });
+            if (seen != edges.end()) {
+                curves[seen - edges.begin()].otherMaterial = region.material;
+                continue;
+            }
+            DomainCurve c;
+            c.material = region.material;
+            // By length, in a frame where the model is 2 across: round to the eye,
+            // and no piece so short that the smoothing of its ends fades the line.
+            const int pieces = e.kind() == geom::CurveKind::Line
+                                   ? 1
+                                   : std::clamp(static_cast<int>(std::ceil(e.length() / 0.025)), 16, 256);
+            const double u0 = e.parameterBegin(), u1 = e.parameterEnd();
+            for (int i = 0; i <= pieces; ++i) {
+                const geom::Vec<3> p = e.evaluate(u0 + (u1 - u0) * i / pieces);
+                c.points.push_back(Point{p[0], p[1]});
+            }
+            curves.push_back(std::move(c));
+            edges.push_back(e);
+        }
+    }
+    return curves;
+}
+
 } // namespace viewer

@@ -35,7 +35,10 @@
 namespace geom {
 
 // Triangles counter-clockwise, every point used by one, and one material id per
-// triangle.
+// triangle. The triangles come material by material, in the order of the ids:
+// the order an .obj written with one `usemtl` block per material has, so a mesh
+// used straight from here and the same mesh through a file are one mesh, triangle
+// for triangle, and a method that depends on the numbering gives one answer.
 struct PlanarMesh {
     std::vector<Vec<2>> points;
     std::vector<std::array<int, 3>> triangles;

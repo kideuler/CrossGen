@@ -16,6 +16,7 @@
 #include "viewer/Render.hxx"
 #include "viewer/Geometry.hxx"
 
+#include "geom/PlanarDomain.hxx"
 #include "mesh/BlockQuadMesh.hxx"
 #include "mesh/Mesh.hxx"
 #include "mesh/QuadMesh.hxx"
@@ -512,7 +513,11 @@ class CrossGenWidget : public QOpenGLWidget {
     Q_OBJECT
 
 public:
-    explicit CrossGenWidget(const std::string &meshPath, QWidget *parent = nullptr);
+    // `modelPath` is a .step model, meshed at `h` straight away when h > 0 and
+    // when 'c' asks for one otherwise, or an .obj mesh, taken as it is. Throws
+    // when the file cannot be read, or the model not meshed at that h.
+    explicit CrossGenWidget(const std::string &modelPath, double h = 0.0,
+                            QWidget *parent = nullptr);
     // Stops SQuadGen's sampling thread, if one is running, before anything it
     // reads goes away.
     ~CrossGenWidget() override;
@@ -540,6 +545,16 @@ private:
     // ── helpers ──────────────────────────────────────────────────────────────
     void doReset();
     void advancePhase();
+
+    // The triangle mesh every method starts from, made here from the STEP model
+    // (geom::PlanarDomain, meshed by Adelaide) at the h the dialog asks for.
+    // meshDomain() throws, with the mesh that was there still in place, when
+    // there is no mesh at that h; promptDomainMesh() reports that and asks
+    // again, and returns false once it is cancelled. Both belong to the state
+    // before a method is chosen: every stage of every method reads mesh_.
+    void meshDomain(double h);
+    bool promptDomainMesh();
+    void logMesh();
 
     // Modal dialog collecting the OASIS parameters. Returns false if cancelled.
     bool promptOASISParameters();
@@ -945,6 +960,14 @@ private:
     int fbh() const { return static_cast<int>(height() * devicePixelRatio()) * exportScale_; }
 
     // ── data ─────────────────────────────────────────────────────────────────
+    // The STEP model in the frame of data/meshes (centred, the longer side
+    // spanning [-1, 1]), and its curves for drawing. Empty for an .obj.
+    std::optional<geom::PlanarDomain> domain_;
+    std::vector<viewer::DomainCurve> domainCurves_;
+    // The h it was last meshed at, or would be: the corpus's own to begin with.
+    double domainH_ = 0.02;
+
+    // Null until domain_ is meshed, which is before any method can be chosen.
     std::shared_ptr<Mesh> mesh_;
 
     std::optional<PolyField>   field_;

@@ -157,6 +157,19 @@ void drawMesh(const Mesh &m) {
     glEnd();
 }
 
+void drawDomainCurves(const std::vector<DomainCurve> &curves) {
+    viewer::lineWidth(2.5f);
+    for (const DomainCurve &c : curves) {
+        float r = 1.0f, g = 1.0f, b = 1.0f;
+        if (c.otherMaterial == 0 || c.otherMaterial == c.material) materialColor(c.material, r, g, b);
+        viewer::color3f(r, g, b);
+        glBegin(GL_LINE_STRIP);
+        for (const Point &p : c.points) glVertex2d(p[0], p[1]);
+        glEnd();
+    }
+    viewer::lineWidth(1.0f);
+}
+
 void drawMeshOverlay(const Mesh &m, float r, float g, float b, float a, float lineWidth) {
     viewer::color4f(r, g, b, a);
     viewer::lineWidth(lineWidth);
