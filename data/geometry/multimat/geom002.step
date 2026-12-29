@@ -1,0 +1,139 @@
+ISO-10303-21;
+/*
+Half disk (mat 1, from singlemat/geom002) filling the semicircular notch
+of an outer block (mat 2) that now wraps all the way around it -- legs on
+both sides down to the ground line y=0, joined across the top -- forming
+an arch. The notch's two quarter-arcs are the disk's own Circle(1) and
+Circle(2), reused directly rather than redeclared, so the interface is
+conformal on both sides.
+
+Converted from data/geometry/multimat/geom002.geo, which is in the git history up to commit 97de182
+with the construction and any names above that this file does not have.
+*/
+HEADER;
+FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
+FILE_NAME('geom002','2026-12-29T19:51:59',(''),(''),
+  'Open CASCADE STEP processor 7.9','CrossGen','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_PROTOCOL_DEFINITION('international standard',
+  'automotive_design',2000,#2);
+#2 = APPLICATION_CONTEXT(
+  'core data for automotive mechanical design processes');
+#3 = SHAPE_DEFINITION_REPRESENTATION(#4,#10);
+#4 = PRODUCT_DEFINITION_SHAPE('','',#5);
+#5 = PRODUCT_DEFINITION('design','',#6,#9);
+#6 = PRODUCT_DEFINITION_FORMATION('','',#7);
+#7 = PRODUCT('geom002','geom002','',(#8));
+#8 = PRODUCT_CONTEXT('',#2,'mechanical');
+#9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
+#10 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#11,#15),#107);
+#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);
+#12 = CARTESIAN_POINT('',(0.,0.,0.));
+#13 = DIRECTION('',(0.,0.,1.));
+#14 = DIRECTION('',(1.,0.,-0.));
+#15 = SHELL_BASED_SURFACE_MODEL('',(#16));
+#16 = OPEN_SHELL('',(#17,#59));
+#17 = ADVANCED_FACE('mat1',(#18),#54,.T.);
+#18 = FACE_BOUND('',#19,.T.);
+#19 = EDGE_LOOP('',(#20,#31,#39,#47));
+#20 = ORIENTED_EDGE('',*,*,#21,.T.);
+#21 = EDGE_CURVE('',#22,#24,#26,.T.);
+#22 = VERTEX_POINT('',#23);
+#23 = CARTESIAN_POINT('',(0.,1.,0.));
+#24 = VERTEX_POINT('',#25);
+#25 = CARTESIAN_POINT('',(-1.,0.,0.));
+#26 = CIRCLE('',#27,1.);
+#27 = AXIS2_PLACEMENT_3D('',#28,#29,#30);
+#28 = CARTESIAN_POINT('',(0.,0.,0.));
+#29 = DIRECTION('',(0.,-0.,1.));
+#30 = DIRECTION('',(0.,1.,0.));
+#31 = ORIENTED_EDGE('',*,*,#32,.T.);
+#32 = EDGE_CURVE('',#24,#33,#35,.T.);
+#33 = VERTEX_POINT('',#34);
+#34 = CARTESIAN_POINT('',(0.,0.,0.));
+#35 = LINE('',#36,#37);
+#36 = CARTESIAN_POINT('',(-1.,0.,0.));
+#37 = VECTOR('',#38,1.);
+#38 = DIRECTION('',(1.,0.,0.));
+#39 = ORIENTED_EDGE('',*,*,#40,.T.);
+#40 = EDGE_CURVE('',#33,#41,#43,.T.);
+#41 = VERTEX_POINT('',#42);
+#42 = CARTESIAN_POINT('',(1.,0.,0.));
+#43 = LINE('',#44,#45);
+#44 = CARTESIAN_POINT('',(0.,0.,0.));
+#45 = VECTOR('',#46,1.);
+#46 = DIRECTION('',(1.,0.,0.));
+#47 = ORIENTED_EDGE('',*,*,#48,.T.);
+#48 = EDGE_CURVE('',#41,#22,#49,.T.);
+#49 = CIRCLE('',#50,1.);
+#50 = AXIS2_PLACEMENT_3D('',#51,#52,#53);
+#51 = CARTESIAN_POINT('',(0.,0.,0.));
+#52 = DIRECTION('',(0.,0.,1.));
+#53 = DIRECTION('',(1.,0.,-0.));
+#54 = PLANE('',#55);
+#55 = AXIS2_PLACEMENT_3D('',#56,#57,#58);
+#56 = CARTESIAN_POINT('',(0.,0.,0.));
+#57 = DIRECTION('',(0.,0.,1.));
+#58 = DIRECTION('',(1.,0.,-0.));
+#59 = ADVANCED_FACE('mat2',(#60),#102,.T.);
+#60 = FACE_BOUND('',#61,.T.);
+#61 = EDGE_LOOP('',(#62,#70,#78,#86,#94,#100,#101));
+#62 = ORIENTED_EDGE('',*,*,#63,.T.);
+#63 = EDGE_CURVE('',#41,#64,#66,.T.);
+#64 = VERTEX_POINT('',#65);
+#65 = CARTESIAN_POINT('',(2.,0.,0.));
+#66 = LINE('',#67,#68);
+#67 = CARTESIAN_POINT('',(1.,0.,0.));
+#68 = VECTOR('',#69,1.);
+#69 = DIRECTION('',(1.,0.,0.));
+#70 = ORIENTED_EDGE('',*,*,#71,.T.);
+#71 = EDGE_CURVE('',#64,#72,#74,.T.);
+#72 = VERTEX_POINT('',#73);
+#73 = CARTESIAN_POINT('',(2.,2.,0.));
+#74 = LINE('',#75,#76);
+#75 = CARTESIAN_POINT('',(2.,0.,0.));
+#76 = VECTOR('',#77,1.);
+#77 = DIRECTION('',(0.,1.,0.));
+#78 = ORIENTED_EDGE('',*,*,#79,.T.);
+#79 = EDGE_CURVE('',#72,#80,#82,.T.);
+#80 = VERTEX_POINT('',#81);
+#81 = CARTESIAN_POINT('',(-2.,2.,0.));
+#82 = LINE('',#83,#84);
+#83 = CARTESIAN_POINT('',(2.,2.,0.));
+#84 = VECTOR('',#85,1.);
+#85 = DIRECTION('',(-1.,0.,0.));
+#86 = ORIENTED_EDGE('',*,*,#87,.T.);
+#87 = EDGE_CURVE('',#80,#88,#90,.T.);
+#88 = VERTEX_POINT('',#89);
+#89 = CARTESIAN_POINT('',(-2.,0.,0.));
+#90 = LINE('',#91,#92);
+#91 = CARTESIAN_POINT('',(-2.,2.,0.));
+#92 = VECTOR('',#93,1.);
+#93 = DIRECTION('',(0.,-1.,0.));
+#94 = ORIENTED_EDGE('',*,*,#95,.T.);
+#95 = EDGE_CURVE('',#88,#24,#96,.T.);
+#96 = LINE('',#97,#98);
+#97 = CARTESIAN_POINT('',(-2.,0.,0.));
+#98 = VECTOR('',#99,1.);
+#99 = DIRECTION('',(1.,0.,0.));
+#100 = ORIENTED_EDGE('',*,*,#21,.F.);
+#101 = ORIENTED_EDGE('',*,*,#48,.F.);
+#102 = PLANE('',#103);
+#103 = AXIS2_PLACEMENT_3D('',#104,#105,#106);
+#104 = CARTESIAN_POINT('',(0.,0.,0.));
+#105 = DIRECTION('',(0.,0.,1.));
+#106 = DIRECTION('',(1.,0.,-0.));
+#107 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) 
+GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#111)) GLOBAL_UNIT_ASSIGNED_CONTEXT
+((#108,#109,#110)) REPRESENTATION_CONTEXT('Context #1',
+  '3D Context with UNIT and UNCERTAINTY') );
+#108 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#109 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#110 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#111 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#108,
+  'distance_accuracy_value','confusion accuracy');
+#112 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));
+ENDSEC;
+END-ISO-10303-21;

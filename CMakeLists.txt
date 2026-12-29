@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.16)
 project(CrossGen LANGUAGES CXX)
 
 # Build options
@@ -72,6 +72,16 @@ endif()
 find_package(OpenCASCADE REQUIRED)
 message(STATUS "OpenCASCADE ${OpenCASCADE_VERSION} from ${OpenCASCADE_INSTALL_PREFIX}")
 
+# Adelaide: the triangle mesher (submodule)
+#
+# It takes OpenCASCADE faces, so it is src/geom's as well: PlanarDomain is what
+# calls it, and it is linked PRIVATE below for the same reason the kernel is.
+# Only the library is built, not its tests, examples or Python module.
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/Adelaide/CMakeLists.txt")
+    message(FATAL_ERROR "extern/Adelaide is empty: git submodule update --init --recursive")
+endif()
+add_subdirectory(extern/Adelaide EXCLUDE_FROM_ALL)
+
 add_library(CrossGenGeom SHARED
     src/geom/Vec.hxx
     src/geom/BSpline.hxx
@@ -86,28 +96,27 @@ add_library(CrossGenGeom SHARED
     src/geom/Coons.cxx
     src/geom/Topology.hxx
     src/geom/Topology.cxx
+    src/geom/PlanarDomain.hxx
+    src/geom/PlanarDomain.cxx
     src/geom/detail/Occ.hxx
 )
 target_include_directories(CrossGenGeom PUBLIC src)
 target_link_libraries(CrossGenGeom PRIVATE
     TKernel TKMath TKG2d TKG3d TKGeomBase TKGeomAlgo TKBRep TKTopAlgo
-    TKXSBase TKDE TKDESTEP)
+    TKXSBase TKDE TKDESTEP Adelaide::adelaide)
 
-option(BUILD_MESH2GMSH "Build the Mesh2Dgmsh utility" ON)
+option(BUILD_MESHERS "Build Mesh2D and Mesh3Dto2Dfaces, which mesh STEP files" ON)
 
-if (BUILD_MESH2GMSH)
-    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-    find_package(Gmsh REQUIRED)
-    message(STATUS "Gmsh found: ${GMSH_LIBRARY}")
-    add_executable(Mesh2Dgmsh src/utils/Mesh2Dgmsh.cxx)
-    target_link_libraries(Mesh2Dgmsh PRIVATE Gmsh::gmsh)
+if (BUILD_MESHERS)
+    add_executable(Mesh2D src/utils/Mesh2D.cxx)
+    target_link_libraries(Mesh2D PRIVATE CrossGenGeom)
 
     # PolyVector for mesh::Mesh and BoundaryFeatures: the nice-and-unique test
     # reads a face's corners with the same rule the selection dataset does.
-    add_executable(Mesh3Dto2Dfacesgmsh src/utils/Mesh3Dto2Dfacesgmsh.cxx)
-    target_link_libraries(Mesh3Dto2Dfacesgmsh PRIVATE Gmsh::gmsh PolyVector)
+    add_executable(Mesh3Dto2Dfaces src/utils/Mesh3Dto2Dfaces.cxx)
+    target_link_libraries(Mesh3Dto2Dfaces PRIVATE PolyVector)
 else()
-    message(STATUS "Skipping Mesh2Dgmsh utility")
+    message(STATUS "Skipping Mesh2D and Mesh3Dto2Dfaces")
 endif()
 
 add_library(PolyVector SHARED

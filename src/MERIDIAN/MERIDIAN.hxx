@@ -41,7 +41,7 @@ class DualMBO;
 //                        triangles carry more than one material tag. The
 //                        paper's features are trim curves and creases and it
 //                        takes them as an input to Stage 0; here they are the
-//                        boundaries between the physical surfaces of the .geo,
+//                        boundaries between the regions of the .step file,
 //                        and the graph they form -- its junctions, its landings
 //                        on dS, its corners, and the quarter turns the layout
 //                        must make in every sector at each of them -- is what

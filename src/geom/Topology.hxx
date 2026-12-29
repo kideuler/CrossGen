@@ -3,6 +3,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,19 @@ namespace detail {
 struct ShapeData;
 struct Access;
 } // namespace detail
+
+// What an edge's curve is, as far as anything outside asks. BSpline is a curve
+// curve() returns; the others are analytic curves a CAD file brought in.
+enum class CurveKind { Line, Circle, Ellipse, BSpline, Other };
+
+// A plane in space with a frame in it: x, y and normal = x cross y are
+// orthonormal.
+struct Plane {
+    Vec<3> origin;
+    Vec<3> x;
+    Vec<3> y;
+    Vec<3> normal;
+};
 
 class Vertex {
 public:
@@ -68,10 +82,13 @@ public:
     bool isNull() const { return !data; }
     Vertex start() const;
     Vertex end() const;
-    // The curve the edge lies on, sharing its kernel object.
+    // The curve the edge lies on, sharing its kernel object. Empty where kind()
+    // is not BSpline.
     BSplineCurve<3> curve() const;
+    CurveKind kind() const;
     double parameterBegin() const;
     double parameterEnd() const;
+    // The point at u, held to the edge's range, whatever kind of curve it is.
     Vec<3> evaluate(double u) const;
     double length() const;
     bool isSame(const Edge &other) const;
@@ -107,6 +124,13 @@ public:
     std::vector<Edge> edges() const;
     Vec<3> evaluate(double s, double t) const;
     double area() const;
+    // The plane the face lies in, if its surface is flat -- by its shape, not its
+    // type, so a flat B-spline surface counts.
+    std::optional<Plane> plane() const;
+    // The face moved so that `frame` becomes the origin and the x and y axes, and
+    // scaled by `scale` about it: a face in `frame`'s plane lands in z = 0. A copy
+    // that shares nothing with this one, its neighbours' edges included.
+    Face placed(const Plane &frame, double scale) const;
     // The kernel's validity check (BRepCheck): the edges lie on the surface at
     // the parameters the face claims, the boundary closes, and so on.
     bool isValid() const;

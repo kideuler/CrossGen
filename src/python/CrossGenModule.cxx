@@ -1334,7 +1334,7 @@ PyMethodDef moduleMethods[] = {
     {"load", crossgen_load, METH_VARARGS,
      "load(path) -> Mesh\n\n"
      "Read a triangle mesh from an .obj file, with the material id of each\n"
-     "triangle from its `usemtl mat<id>` line (as Mesh2Dgmsh writes them)."},
+     "triangle from its `usemtl mat<id>` line (as Mesh2D writes them)."},
     {"options", asCFunction(crossgen_options), METH_VARARGS | METH_KEYWORDS,
      "options(method, stage='method') -> dict\n\n"
      "The keywords a stage takes, with their defaults. method is one of\n"

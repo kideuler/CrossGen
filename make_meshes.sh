@@ -2,11 +2,11 @@
 
 # Options:
 #   --mambo   also mesh the planar faces of every .step/.stp file under
-#             MAMBO_DIR (recursively) with Mesh3Dto2Dfacesgmsh, writing
+#             MAMBO_DIR (recursively) with Mesh3Dto2Dfaces, writing
 #             data/meshes/mambo/<stem>_<face>.obj -- only the nice faces, and
 #             each shape once across all the files: data/meshes/mambo/
 #             shapes.txt is the registry the runs share (see the header of
-#             src/utils/Mesh3Dto2Dfacesgmsh.cxx).
+#             src/utils/Mesh3Dto2Dfaces.cxx).
 MAMBO=false
 for arg in "$@"; do
 	case "$arg" in
@@ -25,7 +25,7 @@ MAMBO_DIR=$HOME/Documents/mambo
 # ...); each one is meshed into the matching subdirectory of data/meshes.
 GEOM_ROOT="$(pwd)/data/geometry"
 OUT_ROOT="$(pwd)/data/meshes"
-EXEC="$(pwd)/build/Mesh2Dgmsh"
+EXEC="$(pwd)/build/Mesh2D"
 
 if [ ! -x "$EXEC" ]; then
 	echo "Error: executable not found: $EXEC" >&2
@@ -33,19 +33,19 @@ if [ ! -x "$EXEC" ]; then
 fi
 
 shopt -s nullglob
-for geo in "$GEOM_ROOT"/*/*.geo; do
-	kind="$(basename "$(dirname "$geo")")"
+for step in "$GEOM_ROOT"/*/*.step; do
+	kind="$(basename "$(dirname "$step")")"
 	out_dir="$OUT_ROOT/$kind"
 	mkdir -p "$out_dir"
-	echo "Meshing $kind/$(basename "$geo") with NP=$NP"
-	"$EXEC" "$geo" "$out_dir" "$NP" || {
-		echo "Failed to mesh $geo" >&2
+	echo "Meshing $kind/$(basename "$step") with NP=$NP"
+	"$EXEC" "$step" "$out_dir" "$NP" || {
+		echo "Failed to mesh $step" >&2
 	}
 done
 shopt -u nullglob
 
 if [ "$MAMBO" = true ]; then
-	EXEC3D="$(pwd)/build/Mesh3Dto2Dfacesgmsh"
+	EXEC3D="$(pwd)/build/Mesh3Dto2Dfaces"
 	MAMBO_OUT="$OUT_ROOT/mambo"
 	if [ ! -x "$EXEC3D" ]; then
 		echo "Error: executable not found: $EXEC3D" >&2

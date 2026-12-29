@@ -63,7 +63,7 @@ public:
     // +1/4 cones that Gauss-Bonnet asks for slide around with it. Nothing in
     // the boundary data picks their angular position, so the MBO lands them
     // wherever arithmetic noise puts them, and two runs of the same disk -- or
-    // the ten copies of one disk in data/geometry/multimat/bubbles.geo -- need
+    // the ten copies of one disk in data/geometry/multimat/bubbles.step -- need
     // not agree.
     //
     // Pinning the triangle at the center of the disk to u = exp(4i*theta) = 1

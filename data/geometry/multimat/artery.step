@@ -1,0 +1,323 @@
+ISO-10303-21;
+/*
+A diseased artery in cross-section: the geometry of plaque-rupture stress
+analysis. The wall is three rings -- adventitia (mat 2, outermost, 0.15
+thick), media (mat 1, 0.13 thick, between the external and internal
+elastic laminae at r = 0.85 and 0.72) and a thickened intima of fibrous
+tissue (mat 3) -- round the lumen, which is a void. Inside the intima sits
+a lipid-rich necrotic core (mat 4): a crescent lying against the internal
+elastic lamina over 130 degrees of it, 0.20 deep, separated from the lumen
+only by the fibrous cap, 0.08 thick at its thinnest. A small plate of
+calcification (mat 5) sits in the lower shoulder of the plaque. The cap's
+thickness is the clinical variable (thin caps rupture), which is why these
+models exist.
+
+What this domain is for. The domain is an annulus: three smooth closed
+interfaces nested round a hole, each ring of Euler characteristic zero, so
+the field
+needs no singularity in them at all and a layout of the rings alone needs
+none either. Everything interesting is then at the plaque:
+
+ * The lipid core is a crescent whose two cusps lie ON an interface (the
+   internal elastic lamina), so each cusp is a triple junction -- intima,
+   lipid, media -- where two circles cross at 28.4 degrees: interface
+   directions 28 degrees apart, ILL-POSED, and an acute corner that is not
+   on dS.
+ * The fibrous cap is a thin layer (4 elements at NP = 100, h = 0.02 here)
+   between a material and a void.
+ * The intima is a region with two holes, one a void (the lumen) and one a
+   material (the calcification), and a boundary that is part circle, part
+   crescent.
+
+No full-circle material region: the rings are annuli, the lumen is an
+empty ellipse, and the calcification is an ellipse with its long axis at
+-20 degrees, which pins the singularities inside it.
+
+Converted from data/geometry/multimat/artery.geo, which is in the git history up to commit 97de182
+with the construction and any names above that this file does not have.
+*/
+HEADER;
+FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
+FILE_NAME('artery','2026-12-29T19:51:59',(''),(''),
+  'Open CASCADE STEP processor 7.9','CrossGen','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_PROTOCOL_DEFINITION('international standard',
+  'automotive_design',2000,#2);
+#2 = APPLICATION_CONTEXT(
+  'core data for automotive mechanical design processes');
+#3 = SHAPE_DEFINITION_REPRESENTATION(#4,#10);
+#4 = PRODUCT_DEFINITION_SHAPE('','',#5);
+#5 = PRODUCT_DEFINITION('design','',#6,#9);
+#6 = PRODUCT_DEFINITION_FORMATION('','',#7);
+#7 = PRODUCT('artery','artery','',(#8));
+#8 = PRODUCT_CONTEXT('',#2,'mechanical');
+#9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
+#10 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#11,#15),#265);
+#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);
+#12 = CARTESIAN_POINT('',(0.,0.,0.));
+#13 = DIRECTION('',(0.,0.,1.));
+#14 = DIRECTION('',(1.,0.,-0.));
+#15 = SHELL_BASED_SURFACE_MODEL('',(#16));
+#16 = OPEN_SHELL('',(#17,#99,#149,#243,#253));
+#17 = ADVANCED_FACE('mat1',(#18,#56),#94,.T.);
+#18 = FACE_BOUND('',#19,.T.);
+#19 = EDGE_LOOP('',(#20,#31,#40,#49));
+#20 = ORIENTED_EDGE('',*,*,#21,.T.);
+#21 = EDGE_CURVE('',#22,#24,#26,.T.);
+#22 = VERTEX_POINT('',#23);
+#23 = CARTESIAN_POINT('',(0.85,0.,0.));
+#24 = VERTEX_POINT('',#25);
+#25 = CARTESIAN_POINT('',(0.,0.85,0.));
+#26 = CIRCLE('',#27,0.85);
+#27 = AXIS2_PLACEMENT_3D('',#28,#29,#30);
+#28 = CARTESIAN_POINT('',(0.,0.,0.));
+#29 = DIRECTION('',(0.,0.,1.));
+#30 = DIRECTION('',(1.,0.,-0.));
+#31 = ORIENTED_EDGE('',*,*,#32,.T.);
+#32 = EDGE_CURVE('',#24,#33,#35,.T.);
+#33 = VERTEX_POINT('',#34);
+#34 = CARTESIAN_POINT('',(-0.85,0.,0.));
+#35 = CIRCLE('',#36,0.85);
+#36 = AXIS2_PLACEMENT_3D('',#37,#38,#39);
+#37 = CARTESIAN_POINT('',(0.,0.,0.));
+#38 = DIRECTION('',(0.,-0.,1.));
+#39 = DIRECTION('',(0.,1.,0.));
+#40 = ORIENTED_EDGE('',*,*,#41,.T.);
+#41 = EDGE_CURVE('',#33,#42,#44,.T.);
+#42 = VERTEX_POINT('',#43);
+#43 = CARTESIAN_POINT('',(-0.,-0.85,0.));
+#44 = CIRCLE('',#45,0.85);
+#45 = AXIS2_PLACEMENT_3D('',#46,#47,#48);
+#46 = CARTESIAN_POINT('',(0.,0.,0.));
+#47 = DIRECTION('',(0.,0.,1.));
+#48 = DIRECTION('',(-1.,0.,0.));
+#49 = ORIENTED_EDGE('',*,*,#50,.T.);
+#50 = EDGE_CURVE('',#42,#22,#51,.T.);
+#51 = CIRCLE('',#52,0.85);
+#52 = AXIS2_PLACEMENT_3D('',#53,#54,#55);
+#53 = CARTESIAN_POINT('',(0.,0.,0.));
+#54 = DIRECTION('',(0.,0.,1.));
+#55 = DIRECTION('',(0.,-1.,0.));
+#56 = FACE_BOUND('',#57,.T.);
+#57 = EDGE_LOOP('',(#58,#69,#78,#87));
+#58 = ORIENTED_EDGE('',*,*,#59,.F.);
+#59 = EDGE_CURVE('',#60,#62,#64,.T.);
+#60 = VERTEX_POINT('',#61);
+#61 = CARTESIAN_POINT('',(-6.27521348E-02,-0.7172601826,0.));
+#62 = VERTEX_POINT('',#63);
+#63 = CARTESIAN_POINT('',(0.3042851485,-0.6525416067,0.));
+#64 = CIRCLE('',#65,0.719999999976);
+#65 = AXIS2_PLACEMENT_3D('',#66,#67,#68);
+#66 = CARTESIAN_POINT('',(0.,0.,0.));
+#67 = DIRECTION('',(0.,0.,1.));
+#68 = DIRECTION('',(-8.715574278069E-02,-0.996194698089,0.));
+#69 = ORIENTED_EDGE('',*,*,#70,.F.);
+#70 = EDGE_CURVE('',#71,#60,#73,.T.);
+#71 = VERTEX_POINT('',#72);
+#72 = CARTESIAN_POINT('',(-0.6954665949,0.1863497125,0.));
+#73 = CIRCLE('',#74,0.71999999998);
+#74 = AXIS2_PLACEMENT_3D('',#75,#76,#77);
+#75 = CARTESIAN_POINT('',(0.,0.,0.));
+#76 = DIRECTION('',(0.,0.,1.));
+#77 = DIRECTION('',(-0.965925826277,0.258819045146,0.));
+#78 = ORIENTED_EDGE('',*,*,#79,.F.);
+#79 = EDGE_CURVE('',#80,#71,#82,.T.);
+#80 = VERTEX_POINT('',#81);
+#81 = CARTESIAN_POINT('',(0.3042851485,0.6525416067,0.));
+#82 = CIRCLE('',#83,0.72000000005);
+#83 = AXIS2_PLACEMENT_3D('',#84,#85,#86);
+#84 = CARTESIAN_POINT('',(0.,0.,0.));
+#85 = DIRECTION('',(0.,0.,1.));
+#86 = DIRECTION('',(0.422618261776,0.90630778702,-0.));
+#87 = ORIENTED_EDGE('',*,*,#88,.F.);
+#88 = EDGE_CURVE('',#62,#80,#89,.T.);
+#89 = CIRCLE('',#90,0.72000000005);
+#90 = AXIS2_PLACEMENT_3D('',#91,#92,#93);
+#91 = CARTESIAN_POINT('',(0.,0.,0.));
+#92 = DIRECTION('',(0.,0.,1.));
+#93 = DIRECTION('',(0.422618261776,-0.90630778702,0.));
+#94 = PLANE('',#95);
+#95 = AXIS2_PLACEMENT_3D('',#96,#97,#98);
+#96 = CARTESIAN_POINT('',(0.,0.,0.));
+#97 = DIRECTION('',(0.,0.,1.));
+#98 = DIRECTION('',(1.,0.,-0.));
+#99 = ADVANCED_FACE('mat2',(#100,#138),#144,.T.);
+#100 = FACE_BOUND('',#101,.T.);
+#101 = EDGE_LOOP('',(#102,#113,#122,#131));
+#102 = ORIENTED_EDGE('',*,*,#103,.T.);
+#103 = EDGE_CURVE('',#104,#106,#108,.T.);
+#104 = VERTEX_POINT('',#105);
+#105 = CARTESIAN_POINT('',(1.,0.,0.));
+#106 = VERTEX_POINT('',#107);
+#107 = CARTESIAN_POINT('',(0.,1.,0.));
+#108 = CIRCLE('',#109,1.);
+#109 = AXIS2_PLACEMENT_3D('',#110,#111,#112);
+#110 = CARTESIAN_POINT('',(0.,0.,0.));
+#111 = DIRECTION('',(0.,0.,1.));
+#112 = DIRECTION('',(1.,0.,-0.));
+#113 = ORIENTED_EDGE('',*,*,#114,.T.);
+#114 = EDGE_CURVE('',#106,#115,#117,.T.);
+#115 = VERTEX_POINT('',#116);
+#116 = CARTESIAN_POINT('',(-1.,0.,0.));
+#117 = CIRCLE('',#118,1.);
+#118 = AXIS2_PLACEMENT_3D('',#119,#120,#121);
+#119 = CARTESIAN_POINT('',(0.,0.,0.));
+#120 = DIRECTION('',(0.,-0.,1.));
+#121 = DIRECTION('',(0.,1.,0.));
+#122 = ORIENTED_EDGE('',*,*,#123,.T.);
+#123 = EDGE_CURVE('',#115,#124,#126,.T.);
+#124 = VERTEX_POINT('',#125);
+#125 = CARTESIAN_POINT('',(-0.,-1.,0.));
+#126 = CIRCLE('',#127,1.);
+#127 = AXIS2_PLACEMENT_3D('',#128,#129,#130);
+#128 = CARTESIAN_POINT('',(0.,0.,0.));
+#129 = DIRECTION('',(0.,0.,1.));
+#130 = DIRECTION('',(-1.,0.,0.));
+#131 = ORIENTED_EDGE('',*,*,#132,.T.);
+#132 = EDGE_CURVE('',#124,#104,#133,.T.);
+#133 = CIRCLE('',#134,1.);
+#134 = AXIS2_PLACEMENT_3D('',#135,#136,#137);
+#135 = CARTESIAN_POINT('',(0.,0.,0.));
+#136 = DIRECTION('',(0.,0.,1.));
+#137 = DIRECTION('',(0.,-1.,0.));
+#138 = FACE_BOUND('',#139,.T.);
+#139 = EDGE_LOOP('',(#140,#141,#142,#143));
+#140 = ORIENTED_EDGE('',*,*,#50,.F.);
+#141 = ORIENTED_EDGE('',*,*,#41,.F.);
+#142 = ORIENTED_EDGE('',*,*,#32,.F.);
+#143 = ORIENTED_EDGE('',*,*,#21,.F.);
+#144 = PLANE('',#145);
+#145 = AXIS2_PLACEMENT_3D('',#146,#147,#148);
+#146 = CARTESIAN_POINT('',(0.,0.,0.));
+#147 = DIRECTION('',(0.,0.,1.));
+#148 = DIRECTION('',(1.,0.,-0.));
+#149 = ADVANCED_FACE('mat3',(#150,#162,#200),#238,.T.);
+#150 = FACE_BOUND('',#151,.T.);
+#151 = EDGE_LOOP('',(#152,#153,#154,#155));
+#152 = ORIENTED_EDGE('',*,*,#79,.T.);
+#153 = ORIENTED_EDGE('',*,*,#70,.T.);
+#154 = ORIENTED_EDGE('',*,*,#59,.T.);
+#155 = ORIENTED_EDGE('',*,*,#156,.T.);
+#156 = EDGE_CURVE('',#62,#80,#157,.T.);
+#157 = CIRCLE('',#158,1.09483292935);
+#158 = AXIS2_PLACEMENT_3D('',#159,#160,#161);
+#159 = CARTESIAN_POINT('',(-0.5748329293,0.,0.));
+#160 = DIRECTION('',(0.,0.,1.));
+#161 = DIRECTION('',(0.802970073545,-0.596019346155,0.));
+#162 = FACE_BOUND('',#163,.T.);
+#163 = EDGE_LOOP('',(#164,#175,#184,#193));
+#164 = ORIENTED_EDGE('',*,*,#165,.F.);
+#165 = EDGE_CURVE('',#166,#168,#170,.T.);
+#166 = VERTEX_POINT('',#167);
+#167 = CARTESIAN_POINT('',(2.E-02,-0.33,0.));
+#168 = VERTEX_POINT('',#169);
+#169 = CARTESIAN_POINT('',(0.44,0.,0.));
+#170 = ELLIPSE('',#171,0.42,0.33);
+#171 = AXIS2_PLACEMENT_3D('',#172,#173,#174);
+#172 = CARTESIAN_POINT('',(2.E-02,0.,0.));
+#173 = DIRECTION('',(0.,0.,1.));
+#174 = DIRECTION('',(1.,0.,-0.));
+#175 = ORIENTED_EDGE('',*,*,#176,.F.);
+#176 = EDGE_CURVE('',#177,#166,#179,.T.);
+#177 = VERTEX_POINT('',#178);
+#178 = CARTESIAN_POINT('',(-0.4,0.,0.));
+#179 = ELLIPSE('',#180,0.42,0.33);
+#180 = AXIS2_PLACEMENT_3D('',#181,#182,#183);
+#181 = CARTESIAN_POINT('',(2.E-02,0.,0.));
+#182 = DIRECTION('',(0.,0.,1.));
+#183 = DIRECTION('',(1.,0.,-0.));
+#184 = ORIENTED_EDGE('',*,*,#185,.F.);
+#185 = EDGE_CURVE('',#186,#177,#188,.T.);
+#186 = VERTEX_POINT('',#187);
+#187 = CARTESIAN_POINT('',(2.E-02,0.33,0.));
+#188 = ELLIPSE('',#189,0.42,0.33);
+#189 = AXIS2_PLACEMENT_3D('',#190,#191,#192);
+#190 = CARTESIAN_POINT('',(2.E-02,0.,0.));
+#191 = DIRECTION('',(0.,0.,1.));
+#192 = DIRECTION('',(1.,0.,-0.));
+#193 = ORIENTED_EDGE('',*,*,#194,.F.);
+#194 = EDGE_CURVE('',#168,#186,#195,.T.);
+#195 = ELLIPSE('',#196,0.42,0.33);
+#196 = AXIS2_PLACEMENT_3D('',#197,#198,#199);
+#197 = CARTESIAN_POINT('',(2.E-02,0.,0.));
+#198 = DIRECTION('',(0.,0.,1.));
+#199 = DIRECTION('',(1.,0.,-0.));
+#200 = FACE_BOUND('',#201,.T.);
+#201 = EDGE_LOOP('',(#202,#213,#222,#231));
+#202 = ORIENTED_EDGE('',*,*,#203,.F.);
+#203 = EDGE_CURVE('',#204,#206,#208,.T.);
+#204 = VERTEX_POINT('',#205);
+#205 = CARTESIAN_POINT('',(8.8029295E-02,-0.5528892417,0.));
+#206 = VERTEX_POINT('',#207);
+#207 = CARTESIAN_POINT('',(0.1845723359,-0.5507818129,0.));
+#208 = ELLIPSE('',#209,9.000000002774E-02,3.499999996854E-02);
+#209 = AXIS2_PLACEMENT_3D('',#210,#211,#212);
+#210 = CARTESIAN_POINT('',(0.1,-0.52,0.));
+#211 = DIRECTION('',(0.,0.,1.));
+#212 = DIRECTION('',(0.939692620821,-0.342020143228,0.));
+#213 = ORIENTED_EDGE('',*,*,#214,.F.);
+#214 = EDGE_CURVE('',#215,#204,#217,.T.);
+#215 = VERTEX_POINT('',#216);
+#216 = CARTESIAN_POINT('',(1.54276641E-02,-0.4892181871,0.));
+#217 = ELLIPSE('',#218,9.000000002774E-02,3.499999996854E-02);
+#218 = AXIS2_PLACEMENT_3D('',#219,#220,#221);
+#219 = CARTESIAN_POINT('',(0.1,-0.52,0.));
+#220 = DIRECTION('',(0.,0.,1.));
+#221 = DIRECTION('',(0.939692620821,-0.342020143228,0.));
+#222 = ORIENTED_EDGE('',*,*,#223,.F.);
+#223 = EDGE_CURVE('',#224,#215,#226,.T.);
+#224 = VERTEX_POINT('',#225);
+#225 = CARTESIAN_POINT('',(0.111970705,-0.4871107583,0.));
+#226 = ELLIPSE('',#227,9.000000002774E-02,3.499999996854E-02);
+#227 = AXIS2_PLACEMENT_3D('',#228,#229,#230);
+#228 = CARTESIAN_POINT('',(0.1,-0.52,0.));
+#229 = DIRECTION('',(0.,0.,1.));
+#230 = DIRECTION('',(0.939692620821,-0.342020143228,0.));
+#231 = ORIENTED_EDGE('',*,*,#232,.F.);
+#232 = EDGE_CURVE('',#206,#224,#233,.T.);
+#233 = ELLIPSE('',#234,9.000000002774E-02,3.499999996854E-02);
+#234 = AXIS2_PLACEMENT_3D('',#235,#236,#237);
+#235 = CARTESIAN_POINT('',(0.1,-0.52,0.));
+#236 = DIRECTION('',(0.,0.,1.));
+#237 = DIRECTION('',(0.939692620821,-0.342020143228,0.));
+#238 = PLANE('',#239);
+#239 = AXIS2_PLACEMENT_3D('',#240,#241,#242);
+#240 = CARTESIAN_POINT('',(0.,0.,0.));
+#241 = DIRECTION('',(0.,0.,1.));
+#242 = DIRECTION('',(1.,0.,-0.));
+#243 = ADVANCED_FACE('mat4',(#244),#248,.T.);
+#244 = FACE_BOUND('',#245,.T.);
+#245 = EDGE_LOOP('',(#246,#247));
+#246 = ORIENTED_EDGE('',*,*,#88,.T.);
+#247 = ORIENTED_EDGE('',*,*,#156,.F.);
+#248 = PLANE('',#249);
+#249 = AXIS2_PLACEMENT_3D('',#250,#251,#252);
+#250 = CARTESIAN_POINT('',(0.,0.,0.));
+#251 = DIRECTION('',(0.,0.,1.));
+#252 = DIRECTION('',(1.,0.,-0.));
+#253 = ADVANCED_FACE('mat5',(#254),#260,.T.);
+#254 = FACE_BOUND('',#255,.T.);
+#255 = EDGE_LOOP('',(#256,#257,#258,#259));
+#256 = ORIENTED_EDGE('',*,*,#232,.T.);
+#257 = ORIENTED_EDGE('',*,*,#223,.T.);
+#258 = ORIENTED_EDGE('',*,*,#214,.T.);
+#259 = ORIENTED_EDGE('',*,*,#203,.T.);
+#260 = PLANE('',#261);
+#261 = AXIS2_PLACEMENT_3D('',#262,#263,#264);
+#262 = CARTESIAN_POINT('',(0.,0.,0.));
+#263 = DIRECTION('',(0.,0.,1.));
+#264 = DIRECTION('',(1.,0.,-0.));
+#265 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) 
+GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#269)) GLOBAL_UNIT_ASSIGNED_CONTEXT
+((#266,#267,#268)) REPRESENTATION_CONTEXT('Context #1',
+  '3D Context with UNIT and UNCERTAINTY') );
+#266 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#267 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#268 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#269 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#266,
+  'distance_accuracy_value','confusion accuracy');
+#270 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));
+ENDSEC;
+END-ISO-10303-21;

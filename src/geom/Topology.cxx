@@ -1,17 +1,20 @@
 #include "geom/Topology.hxx"
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_BSplineCurve.hxx>
+#include <GeomLib_IsPlanarSurface.hxx>
 #include <IFSelect_ReturnStatus.hxx>
-#include <Message.hxx>
-#include <Message_Messenger.hxx>
 #include <Precision.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
@@ -28,6 +31,9 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Trsf.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +45,7 @@
 namespace geom {
 
 using detail::Access;
+using detail::QuietKernel;
 
 namespace {
 
@@ -170,20 +177,6 @@ Face makeFace(const Handle(Geom_BSplineSurface) &surface, const std::array<Edge,
     });
 }
 
-// OpenCASCADE's translators report to the default messenger, which prints to
-// the console. The pipelines' drivers own the console, so the printers are
-// taken away for the length of a write and put back after.
-class QuietKernel {
-public:
-    QuietKernel() : saved(Message::DefaultMessenger()->Printers()) {
-        Message::DefaultMessenger()->ChangePrinters().Clear();
-    }
-    ~QuietKernel() { Message::DefaultMessenger()->ChangePrinters() = saved; }
-
-private:
-    Message_SequenceOfPrinters saved;
-};
-
 // How `edge` is run by `face`, as the face is oriented.
 TopAbs_Orientation orientationIn(const TopoDS_Shape &face, const TopoDS_Shape &edge) {
     for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
@@ -272,7 +265,28 @@ double Edge::parameterEnd() const {
 }
 
 Vec<3> Edge::evaluate(double u) const {
-    return curve().evaluate(std::max(parameterBegin(), std::min(parameterEnd(), u)));
+    const double at = std::max(parameterBegin(), std::min(parameterEnd(), u));
+    const BSplineCurve<3> spline = curve();
+    if (!data || kind() == CurveKind::BSpline) return spline.evaluate(at);
+    return detail::guard("Edge::evaluate", [&] {
+        return detail::fromPnt<3>(BRepAdaptor_Curve(TopoDS::Edge(data->shape)).Value(at));
+    });
+}
+
+CurveKind Edge::kind() const {
+    if (!data) return CurveKind::Other;
+    return detail::guard("Edge::kind", [&] {
+        double first = 0.0, last = 0.0;
+        const Handle(Geom_Curve) c = BRep_Tool::Curve(TopoDS::Edge(data->shape), first, last);
+        if (c.IsNull()) return CurveKind::Other;
+        if (!Handle(Geom_BSplineCurve)::DownCast(c).IsNull()) return CurveKind::BSpline;
+        switch (BRepAdaptor_Curve(TopoDS::Edge(data->shape)).GetType()) {
+            case GeomAbs_Line: return CurveKind::Line;
+            case GeomAbs_Circle: return CurveKind::Circle;
+            case GeomAbs_Ellipse: return CurveKind::Ellipse;
+            default: return CurveKind::Other;
+        }
+    });
 }
 
 double Edge::length() const {
@@ -323,6 +337,40 @@ double Face::area() const {
         GProp_GProps props;
         BRepGProp::SurfaceProperties(data->shape, props);
         return props.Mass();
+    });
+}
+
+std::optional<Plane> Face::plane() const {
+    if (!data) return std::nullopt;
+    return detail::guard("Face::plane", [&]() -> std::optional<Plane> {
+        const TopoDS_Face face = TopoDS::Face(data->shape);
+        const Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+        if (surface.IsNull()) return std::nullopt;
+        Bnd_Box box;
+        BRepBndLib::Add(face, box);
+        const double extent = box.IsVoid() ? 0.0 : std::sqrt(box.SquareExtent());
+        const GeomLib_IsPlanarSurface test(surface, std::max(Precision::Confusion(), 1e-7 * extent));
+        if (!test.IsPlanar()) return std::nullopt;
+        const gp_Ax3 frame = test.Plan().Position();
+        // A plane may carry a left-handed frame; x cross y is then against its
+        // axis, and it is x and y that Plane::normal is defined by.
+        const gp_Dir x = frame.XDirection(), y = frame.YDirection(), n = x.Crossed(y);
+        return Plane{detail::fromPnt<3>(frame.Location()), Vec<3>{x.X(), x.Y(), x.Z()},
+                     Vec<3>{y.X(), y.Y(), y.Z()}, Vec<3>{n.X(), n.Y(), n.Z()}};
+    });
+}
+
+Face Face::placed(const Plane &frame, double scale) const {
+    if (!data) return Face();
+    if (!(scale > 0.0)) throw std::invalid_argument("Face::placed: the scale must be positive");
+    return detail::construct("Face::placed", [&] {
+        const gp_Dir x(frame.x[0], frame.x[1], frame.x[2]), y(frame.y[0], frame.y[1], frame.y[2]);
+        gp_Trsf toFrame, resize;
+        toFrame.SetTransformation(gp_Ax3(detail::toPnt(frame.origin), x.Crossed(y), x));
+        resize.SetScale(gp_Pnt(0.0, 0.0, 0.0), scale);
+        // Copied, so that nothing of this face is shared with the one that moves.
+        BRepBuilderAPI_Transform move(data->shape, resize.Multiplied(toFrame), Standard_True);
+        return Access::wrap<Face>(move.Shape());
     });
 }
 

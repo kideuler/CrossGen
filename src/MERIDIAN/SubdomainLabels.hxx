@@ -256,7 +256,7 @@ public:
 
         // Material interfaces count as features. These are 2-D midsurface
         // models, so the paper's creases and trim curves arrive here as the
-        // boundaries between the physical surfaces of the .geo -- which is what
+        // boundaries between the regions of the .step file -- which is what
         // the viewer already draws as feature edges.
         bool materialFeatures = true;
 

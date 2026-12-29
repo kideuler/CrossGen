@@ -128,7 +128,7 @@ public:
         // than (180 - cornerAngle) degrees is a corner and is fixed, anything
         // straighter slides. 45 degrees is deliberately generous -- a node on a
         // discretised circle turns by 360/nSeg, which is 15 degrees on the
-        // interface discretisation data/geometry/multimat/bubbles.geo asks for,
+        // interface discretisation data/geometry/multimat/bubbles.step asks for,
         // and none of those may be mistaken for corners.
         double cornerAngle = 45.0;
 
@@ -194,7 +194,7 @@ public:
         // as a fraction of that run's mean segment length, before the run falls
         // back to its polyline. A circle cut into n segments bows by about
         // pi^2 / (2 n^2) of a segment -- 0.03 at the 15 degrees per vertex
-        // bubbles.geo asks for, and less on anything finer -- so 0.25 passes
+        // bubbles.step asks for, and less on anything finer -- so 0.25 passes
         // every genuinely curved run in the corpus and still refuses the
         // overshoot a cubic makes at a 45 degree turn.
         double curveMaxDeviation = 0.25;
@@ -671,7 +671,7 @@ public:
     //
     // MFEM requires strictly positive attributes. Ids are written unchanged
     // whenever every one of them is already >= 1 -- the common case, since the
-    // pipeline's ids come from the .geo's Physical Surface tags and start at 1
+    // pipeline's ids come from the .step file's face names and start at 1
     // -- and otherwise every id is shifted by one constant so the smallest
     // becomes 1, which preserves the partition and the gaps. `report`
     // (optional) says whether that happened, along with the zone census.
