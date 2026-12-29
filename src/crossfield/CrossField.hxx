@@ -63,7 +63,7 @@ public:
     // DualMBO::setPinDiskCenters, per vertex. A disk's four +1/4 cones are
     // placed by nothing in the boundary data, so an unpinned field lands them
     // wherever the random start and the arithmetic put them, and the ten
-    // disks of data/geometry/multimat/bubbles.geo come out ten different ways.
+    // disks of data/geometry/multimat/bubbles.step come out ten different ways.
     // Pinning the vertex nearest the centre of each component
     // Mesh::computeMaterialCircles accepted as a circle to u = 1 puts them on
     // the diagonals, the cross at the centre axis-aligned -- DualMBO's

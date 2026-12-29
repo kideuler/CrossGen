@@ -248,21 +248,23 @@ boundaries, and fill colours are materials.
        alt="Twelve corpus models with their TORSION block layouts and smoothed quad meshes: motor, honeycomb, mosfet, det_rocket, a gear, fault, a pillow block, a star, a connecting rod, an arch with holes, a wrench and a notched ring">
 </p>
 
-The corpus is in `data/geometry/` as Gmsh `.geo` files: 35 single-material models and 31
+The corpus is in `data/geometry/` as `.step` files: 35 single-material models and 31
 multi-material ones. The multi-material set includes an electric motor, a MOSFET, a diseased
 artery, a tooth and a dental implant, an ICF target, a salt dome, a solar cell and a composite
-ply drop. The header of most `.geo` files says what that model tests. The triangulated
-`.obj` meshes are generated from them (see [Building](#building)).
+ply drop. The comment at the top of most files says what that model tests. Each region is one
+planar face, and the name of the face is its material: `mat3` is material 3, and any other name
+or none is material 1. The triangulated `.obj` meshes are generated from them (see
+[Building](#building)).
 
 ## Building
 
-**Dependencies:** CMake ≥ 3.15, a C++17 compiler, OpenCASCADE and Gmsh. Eigen comes as a git
-submodule. Optional: Qt 6 (viewer), libomp (OpenMP for TMOP and Shape-DNA), Python 3 with
+**Dependencies:** CMake ≥ 3.16, a C++17 compiler and OpenCASCADE (7.8 or later). Eigen and
+[Adelaide](https://github.com/kideuler/Adelaide), the triangle mesher, come as git submodules. Optional: Qt 6 (viewer), libomp (OpenMP for TMOP and Shape-DNA), Python 3 with
 NumPy (the `crossgen` module), and ONNX Runtime (ORACLE's selector). On macOS:
 
 ```sh
-brew install cmake opencascade gmsh qt libomp onnxruntime
-git submodule update --init --recursive        # Eigen
+brew install cmake opencascade qt libomp onnxruntime
+git submodule update --init --recursive        # Eigen, Adelaide
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_OPENGL_VIEWER=ON
 cmake --build build -j8
@@ -272,19 +274,19 @@ cmake --build build -j8
 |---|---|---|
 | `BUILD_OPENGL_VIEWER` | OFF | Qt 6 `Viewer` |
 | `CROSSGEN_ENABLE_OPENMP` | ON | OpenMP in TMOP and Shape-DNA (finds Homebrew's libomp) |
-| `BUILD_MESH2GMSH` | ON | `Mesh2Dgmsh`, which turns `.geo` into `.obj` |
+| `BUILD_MESHERS` | ON | `Mesh2D`, which turns `.step` into `.obj`, and `Mesh3Dto2Dfaces`, which does it for the planar faces of a 3D part |
 | `BUILD_PYTHON_MODULE` | ON | the `crossgen` extension in `build/python` |
 | `CROSSGEN_PYTHON_DEV_PTH` | OFF | writes a `.pth` file so `import crossgen` works without `PYTHONPATH` |
 | `CROSSGEN_ENABLE_ONNXRUNTIME` | ON | lets ORACLE read `py/selector.onnx` |
 
 **Meshes.** The `.obj` meshes are generated, not checked in. Mesh the corpus with
-`Mesh2Dgmsh <input.geo> <output_dir> <np>` (the corpus uses `np = 100`), then re-run CMake,
+`Mesh2D <input.step> <output_dir> <np>` (the corpus uses `np = 100`), then re-run CMake,
 because `data/meshes` is copied into `build/` at configure time:
 
 ```sh
-for geo in data/geometry/*/*.geo; do
-  kind=$(basename "$(dirname "$geo")")
-  mkdir -p data/meshes/$kind && ./build/Mesh2Dgmsh "$geo" data/meshes/$kind 100
+for step in data/geometry/*/*.step; do
+  kind=$(basename "$(dirname "$step")")
+  mkdir -p data/meshes/$kind && ./build/Mesh2D "$step" data/meshes/$kind 100
 done
 cmake -S . -B build
 ```
@@ -365,16 +367,16 @@ over exact symmetries of each, and writes the training CSVs. Then
 | `src/ATLAS` | Square transport: carrier, templates, rectangle certifier, block cover, cavity rewrites |
 | `src/ORACLE` | Selector-chosen method (ONNX Runtime) |
 | `src/mesh` | Triangle mesh, `BlockDecomposition`, `QuadMesh` + MFEM writer, `BlockQuadMesh`, `TMOP`, `Pillow`, `BoundaryFeatures`, `FeatureFrame` |
-| `src/geom` | B-splines, polylines, Coons patches, B-rep and STEP/BREP output; the only code that includes OpenCASCADE |
+| `src/geom` | B-splines, polylines, Coons patches, B-rep, STEP/BREP input and output, planar domains and their triangulation; the only code that includes OpenCASCADE or Adelaide |
 | `src/ShapeDNA` | Laplacian spectra: P1–P3 FEM, nested-dissection Cholesky, block Lanczos |
 | `src/crossfield`, `src/polyvector` | Baseline cross fields B1 (P1 MBO) and B2 (polyvectors) |
 | `src/quantization`, `src/SKELETON`, `src/OASIS`, `src/Parameterization` | Earlier approaches: quantised T-meshes, SKELETON (medial axis), spectral quadrangulation, seam cuts |
 | `src/python` | The `crossgen` CPython extension |
 | `src/viewer` | Qt 6 / OpenGL viewer |
-| `src/utils` | Command-line drivers, plus `Mesh2Dgmsh` and `Mesh3Dto2Dfacesgmsh` |
+| `src/utils` | Command-line drivers, plus `Mesh2D` and `Mesh3Dto2Dfaces` |
 | `src/triangle` | Shewchuk's Triangle, with a C++ wrapper |
 | `py` | Selector dataset builder and trainer |
-| `data/geometry` | The corpus as `.geo` files |
+| `data/geometry` | The corpus as `.step` files |
 
 ## References
 
@@ -425,6 +427,4 @@ Earlier approaches and tools in the tree:
   and element size control*, ACM TOG 34(1), 2014. `src/OASIS`.
 - M. Reuter, F.-E. Wolter, N. Peinecke. *Laplace–Beltrami spectra as "Shape-DNA" of surfaces
   and solids.* Computer-Aided Design 38(4), 2006. `src/ShapeDNA`.
-- C. Geuzaine, J.-F. Remacle. *Gmsh: a 3-D finite element mesh generator with built-in pre-
-  and post-processing facilities.* IJNME 79(11), 2009.
-- Eigen, OpenCASCADE, ONNX Runtime, Qt, and MFEM (the `.mesh` format).
+- Adelaide (triangle meshes), Eigen, OpenCASCADE, ONNX Runtime, Qt, and MFEM (the `.mesh` format).

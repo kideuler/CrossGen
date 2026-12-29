@@ -23,18 +23,25 @@
 //   * a polyline and an arc-length table return the lengths and parameters a
 //     ruler would;
 //   * faces that hold one edge make a valid shape that counts it once, and the
-//     shape can be written as BREP and as STEP.
+//     shape can be written as BREP and as STEP;
+//   * a planar domain keeps its materials and its shared edges through a STEP
+//     file, and its triangulation is conforming across them, covers each region
+//     exactly and has no boundary edge longer than was asked for.
 //
 // MERIDIAN's and TORSION's Stage 9 are built on this code; their own checks
 // (TestMERIDIAN, TestTORSION) are what say the pipeline still closes on top of
 // it. Nothing here includes OpenCASCADE: it is tested through src/geom only.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -44,6 +51,7 @@
 #include "geom/BSpline.hxx"
 #include "geom/Coons.hxx"
 #include "geom/Fitting.hxx"
+#include "geom/PlanarDomain.hxx"
 #include "geom/Polyline.hxx"
 #include "geom/Topology.hxx"
 
@@ -687,6 +695,134 @@ void testTopology() {
     std::filesystem::remove(step, ignored);
 }
 
+// The four-sided patch p00 p10 p11 p01, its corners and sides given so that
+// neighbours can share them.
+geom::Face patch(const std::array<geom::Edge, 4> &sides, const std::array<bool, 4> &along) {
+    return geom::Face(geom::coonsSurface(sides[0].curve(), sides[2].curve(), sides[3].curve(), sides[1].curve()),
+                      sides, along);
+}
+
+geom::Edge lineEdge(const geom::Vertex &a, const geom::Vertex &b) {
+    const std::vector<double> k = geom::clampedUniformKnots(3, 3);
+    return geom::Edge(geom::BSplineCurve<3>(3, k, lineAtGrevilles(a.point(), b.point(), k, 3)), a, b);
+}
+
+void testPlanarDomain() {
+    heading("PlanarDomain: materials, STEP and triangulation");
+
+    // [1, 3] x [2, 3] in two unit squares, material 2 on the left and 7 on the
+    // right, sharing the edge x = 2.
+    const geom::Vertex v00(V2{1, 2}), v10(V2{2, 2}), v20(V2{3, 2}), v01(V2{1, 3}), v11(V2{2, 3}), v21(V2{3, 3});
+    const geom::Edge shared = lineEdge(v10, v11);
+    const geom::Face left = patch({lineEdge(v00, v10), shared, lineEdge(v01, v11), lineEdge(v00, v01)},
+                                  {true, true, true, true});
+    const geom::Face right = patch({lineEdge(v10, v20), lineEdge(v20, v21), lineEdge(v11, v21), shared},
+                                   {true, true, true, true});
+    const geom::PlanarDomain domain({{left, 2}, {right, 7}});
+
+    const std::filesystem::path step = std::filesystem::temp_directory_path() / "crossgen_testgeom_domain.step";
+    const bool wrote = domain.writeSTEP(step.string(), "two_squares", "What it tests: a comment with */ in it.");
+    check(wrote, "the domain writes as STEP");
+    std::string text;
+    {
+        std::ifstream in(step);
+        std::ostringstream all;
+        all << in.rdbuf();
+        text = all.str();
+    }
+    check(text.rfind("ISO-10303-21;\n/*\nWhat it tests: a comment with * / in it.\n*/\n", 0) == 0,
+          "its comment is at the top of the file, and cannot end itself early");
+    check(text.find("ADVANCED_FACE('mat2'") != std::string::npos &&
+              text.find("ADVANCED_FACE('mat7'") != std::string::npos,
+          "each face is named by its material");
+
+    const geom::PlanarDomain back = wrote ? geom::PlanarDomain::readSTEP(step.string()) : geom::PlanarDomain();
+    std::vector<geom::Face> faces;
+    std::map<int, double> area;
+    for (const geom::PlanarDomain::Region &r : back.regions()) {
+        faces.push_back(r.face);
+        area[r.material] += r.face.area();
+    }
+    check(area.size() == 2 && std::fabs(area[2] - 1.0) < 1e-12 && std::fabs(area[7] - 1.0) < 1e-12 &&
+              geom::Shape(faces).sharedEdgeCount() == 1,
+          "read back, it has both materials and the two faces still share their edge");
+    // A face with a name that is no material, as other CAD systems write.
+    for (std::size_t at; (at = text.find("'mat7'")) != std::string::npos;) text.replace(at, 6, "'plate'");
+    std::ofstream(step) << text;
+    int ones = 0;
+    for (const geom::PlanarDomain::Region &r : geom::PlanarDomain::readSTEP(step.string()).regions()) ones += r.material == 1;
+    check(ones == 1, "a face whose name is no material is material 1");
+    std::error_code ignored;
+    std::filesystem::remove(step, ignored);
+
+    const geom::PlanarDomain unit = back.normalised();
+    const auto box = unit.bounds();
+    check(dist2(box[0], V2{-1, -0.5}) < 1e-6 && dist2(box[1], V2{1, 0.5}) < 1e-6,
+          "normalised, its longer side spans [-1, 1] and it is centred");
+
+    const double h = 0.07;
+    const geom::PlanarMesh mesh = unit.triangulate(h);
+    std::map<int, double> meshed;
+    std::map<std::array<int, 2>, std::vector<int>> around;   // materials on each edge
+    std::vector<int> used(mesh.points.size(), 0);
+    bool allPositive = !mesh.triangles.empty();
+    for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+        const std::array<int, 3> &v = mesh.triangles[t];
+        const V2 a = mesh.points[v[1]] - mesh.points[v[0]], b = mesh.points[v[2]] - mesh.points[v[0]];
+        const double A = 0.5 * (a[0] * b[1] - a[1] * b[0]);
+        allPositive = allPositive && A > 0.0;
+        meshed[mesh.materials[t]] += A;
+        for (int i = 0; i < 3; ++i) {
+            const int p = v[i], q = v[(i + 1) % 3];
+            around[{std::min(p, q), std::max(p, q)}].push_back(mesh.materials[t]);
+            used[p] = 1;
+        }
+    }
+    check(allPositive, "every triangle is counter-clockwise");
+    check(meshed.size() == 2 && std::fabs(meshed[2] - 1.0) < 1e-6 && std::fabs(meshed[7] - 1.0) < 1e-6,
+          "the triangles of each material cover its square");
+    double boundary = 0.0, interface = 0.0, longest = 0.0;
+    bool manifold = true;
+    for (const auto &e : around) {
+        const double length = dist2(mesh.points[e.first[0]], mesh.points[e.first[1]]);
+        manifold = manifold && e.second.size() <= 2;
+        if (e.second.size() == 1) boundary += length;
+        else if (e.second[0] != e.second[1]) interface += length;
+        else continue;
+        longest = std::max(longest, length);
+    }
+    check(manifold && std::fabs(boundary - 6.0) < 1e-6 && std::fabs(interface - 1.0) < 1e-6,
+          "it conforms: the free edges make the outline and the two materials meet along the shared edge");
+    check(longest <= h * (1 + 1e-6), "no edge on either is longer than h (" + std::to_string(longest / h) + " h)");
+    check(std::find(used.begin(), used.end(), 0) == used.end(), "every point is used by a triangle");
+
+    // A unit square in a leaning plane, brought down to z = 0 at twice the size.
+    const double c = std::cos(0.7), s = std::sin(0.7);
+    const geom::Vertex w00(V3{1, 1, 1}), w10(V3{2, 1, 1}), w01(V3{1, 1 + c, 1 + s}), w11(V3{2, 1 + c, 1 + s});
+    const geom::Face leaning = patch({lineEdge(w00, w10), lineEdge(w10, w11), lineEdge(w01, w11), lineEdge(w00, w01)},
+                                     {true, true, true, true});
+    const std::optional<geom::Plane> plane = leaning.plane();
+    check(plane && std::fabs(std::fabs(geom::dot(plane->normal, V3{0, -s, c})) - 1.0) < 1e-12,
+          "a face in space knows its plane");
+    check(throws([&] { geom::PlanarDomain({{leaning, 1}}); }), "a domain refuses a face that is not in z = 0");
+    if (plane) {
+        const geom::PlanarDomain flat({{leaning.placed(*plane, 2.0), 1}});
+        check(std::fabs(flat.regions()[0].face.area() - 4.0) < 1e-9, "placed in z = 0 at twice the size it has area 4");
+    }
+    check(throws([&] { geom::PlanarDomain({{left, 0}}); }), "a material id below 1 is refused");
+
+    // Two faces on top of each other are no domain: an error, not a mesh.
+    bool overlapThrows = false;
+    try {
+        const geom::Face twin = patch({lineEdge(v00, v10), lineEdge(v10, v11), lineEdge(v01, v11), lineEdge(v00, v01)},
+                                      {true, true, true, true});
+        geom::PlanarDomain({{left, 1}, {twin, 2}}).triangulate(h);
+    } catch (const std::runtime_error &) {
+        overlapThrows = true;
+    }
+    check(overlapThrows, "faces that overlap are an error");
+}
+
 } // namespace
 
 int main() {
@@ -697,6 +833,7 @@ int main() {
     testFitting();
     testPolylineAndArcLength();
     testTopology();
+    testPlanarDomain();
 
     heading("Self-test result");
     if (failures == 0) {

@@ -4,7 +4,8 @@
 #
 # Fails, naming the file and the header, if any source outside src/geom includes
 # a header that exists in OpenCASCADE's include directory, or includes the
-# bridge header geom/detail/Occ.hxx. The build already refuses such a file --
+# bridge header geom/detail/Occ.hxx, or one of Adelaide's, the mesher that takes
+# the kernel's faces and is confined with it. The build already refuses such a file --
 # the kernel's include directories are private to the CrossGenGeom target --
 # but only once it is compiled, and only on a machine where the kernel is not
 # also on a default include path. This says it on the sources, everywhere.
@@ -35,6 +36,8 @@ foreach(source ${sources})
         string(REGEX REPLACE "^[ \t]*#[ \t]*include[ \t]*[<\"]([^>\"]+)[>\"].*$" "\\1" header "${line}")
         if (header MATCHES "^geom/detail/")
             list(APPEND offenders "${source}: ${header} (the bridge to the kernel is internal to src/geom)")
+        elseif (header MATCHES "^adelaide/")
+            list(APPEND offenders "${source}: ${header} (the mesher is called through geom/PlanarDomain.hxx)")
         elseif (NOT header MATCHES "/" AND EXISTS "${OCC_INCLUDE}/${header}")
             list(APPEND offenders "${source}: ${header}")
         endif()

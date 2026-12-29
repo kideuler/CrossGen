@@ -19,7 +19,7 @@
 // from the CAD.
 //
 // Here they come from the material tags. These are planar midsurfaces meshed
-// conformally across the physical surfaces of the .geo, so the interface
+// conformally across the regions of the .step file, so the interface
 // between two materials is a chain of mesh edges whose two triangles disagree
 // on Mesh::triangleMatId, and it is a feature in exactly the paper's sense: a
 // curve of the input that the output has to keep, because an element straddling

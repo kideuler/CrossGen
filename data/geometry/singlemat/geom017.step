@@ -1,0 +1,104 @@
+ISO-10303-21;
+/*
+L-shape: the canonical reflex corner.
+
+One 270-degree corner, which Table 1 gives index -1/4 and which therefore
+launches two rays into the domain instead of none. The rest of the boundary
+is straight, so whatever the field does is the corner's doing.
+
+Converted from data/geometry/singlemat/geom017.geo, which is in the git history up to commit 97de182
+with the construction and any names above that this file does not have.
+*/
+HEADER;
+FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
+FILE_NAME('geom017','2026-12-29T19:52:01',(''),(''),
+  'Open CASCADE STEP processor 7.9','CrossGen','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_PROTOCOL_DEFINITION('international standard',
+  'automotive_design',2000,#2);
+#2 = APPLICATION_CONTEXT(
+  'core data for automotive mechanical design processes');
+#3 = SHAPE_DEFINITION_REPRESENTATION(#4,#10);
+#4 = PRODUCT_DEFINITION_SHAPE('','',#5);
+#5 = PRODUCT_DEFINITION('design','',#6,#9);
+#6 = PRODUCT_DEFINITION_FORMATION('','',#7);
+#7 = PRODUCT('geom017','geom017','',(#8));
+#8 = PRODUCT_CONTEXT('',#2,'mechanical');
+#9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
+#10 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#11,#15),#73);
+#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);
+#12 = CARTESIAN_POINT('',(0.,0.,0.));
+#13 = DIRECTION('',(0.,0.,1.));
+#14 = DIRECTION('',(1.,0.,-0.));
+#15 = SHELL_BASED_SURFACE_MODEL('',(#16));
+#16 = OPEN_SHELL('',(#17));
+#17 = ADVANCED_FACE('mat1',(#18),#68,.T.);
+#18 = FACE_BOUND('',#19,.T.);
+#19 = EDGE_LOOP('',(#20,#30,#38,#46,#54,#62));
+#20 = ORIENTED_EDGE('',*,*,#21,.T.);
+#21 = EDGE_CURVE('',#22,#24,#26,.T.);
+#22 = VERTEX_POINT('',#23);
+#23 = CARTESIAN_POINT('',(0.,2.,0.));
+#24 = VERTEX_POINT('',#25);
+#25 = CARTESIAN_POINT('',(0.,0.,0.));
+#26 = LINE('',#27,#28);
+#27 = CARTESIAN_POINT('',(0.,2.,0.));
+#28 = VECTOR('',#29,1.);
+#29 = DIRECTION('',(0.,-1.,0.));
+#30 = ORIENTED_EDGE('',*,*,#31,.T.);
+#31 = EDGE_CURVE('',#24,#32,#34,.T.);
+#32 = VERTEX_POINT('',#33);
+#33 = CARTESIAN_POINT('',(2.,0.,0.));
+#34 = LINE('',#35,#36);
+#35 = CARTESIAN_POINT('',(0.,0.,0.));
+#36 = VECTOR('',#37,1.);
+#37 = DIRECTION('',(1.,0.,0.));
+#38 = ORIENTED_EDGE('',*,*,#39,.T.);
+#39 = EDGE_CURVE('',#32,#40,#42,.T.);
+#40 = VERTEX_POINT('',#41);
+#41 = CARTESIAN_POINT('',(2.,1.,0.));
+#42 = LINE('',#43,#44);
+#43 = CARTESIAN_POINT('',(2.,0.,0.));
+#44 = VECTOR('',#45,1.);
+#45 = DIRECTION('',(0.,1.,0.));
+#46 = ORIENTED_EDGE('',*,*,#47,.F.);
+#47 = EDGE_CURVE('',#48,#40,#50,.T.);
+#48 = VERTEX_POINT('',#49);
+#49 = CARTESIAN_POINT('',(1.,1.,0.));
+#50 = LINE('',#51,#52);
+#51 = CARTESIAN_POINT('',(1.,1.,0.));
+#52 = VECTOR('',#53,1.);
+#53 = DIRECTION('',(1.,0.,0.));
+#54 = ORIENTED_EDGE('',*,*,#55,.F.);
+#55 = EDGE_CURVE('',#56,#48,#58,.T.);
+#56 = VERTEX_POINT('',#57);
+#57 = CARTESIAN_POINT('',(1.,2.,0.));
+#58 = LINE('',#59,#60);
+#59 = CARTESIAN_POINT('',(1.,2.1,0.));
+#60 = VECTOR('',#61,1.);
+#61 = DIRECTION('',(0.,-1.,0.));
+#62 = ORIENTED_EDGE('',*,*,#63,.T.);
+#63 = EDGE_CURVE('',#56,#22,#64,.T.);
+#64 = LINE('',#65,#66);
+#65 = CARTESIAN_POINT('',(2.,2.,0.));
+#66 = VECTOR('',#67,1.);
+#67 = DIRECTION('',(-1.,0.,0.));
+#68 = PLANE('',#69);
+#69 = AXIS2_PLACEMENT_3D('',#70,#71,#72);
+#70 = CARTESIAN_POINT('',(1.,1.,0.));
+#71 = DIRECTION('',(0.,0.,1.));
+#72 = DIRECTION('',(1.,0.,-0.));
+#73 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) 
+GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#77)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
+(#74,#75,#76)) REPRESENTATION_CONTEXT('Context #1',
+  '3D Context with UNIT and UNCERTAINTY') );
+#74 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#75 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#76 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#77 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#74,
+  'distance_accuracy_value','confusion accuracy');
+#78 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));
+ENDSEC;
+END-ISO-10303-21;

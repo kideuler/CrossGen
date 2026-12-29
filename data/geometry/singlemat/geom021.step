@@ -1,0 +1,107 @@
+ISO-10303-21;
+/*
+Annulus with a blind notch: the limit cycle of Fig. 16.
+
+The notch stops short of the hole, so the model is still an annulus and a
+streamline can still circle the hole forever -- Poincare-Bendixson case 3 of
+Sec. 3.3. That is the point: cutting all the way through would leave a disc
+with four corners, which is one quad and no test of anything. Here the notch
+gives the separatrices somewhere to start while the ring of material behind
+it still admits a closed streamline, so the second stopping condition (cut a
+separatrix that meets the same one twice) has to be what ends the trace.
+
+Fig. 16 is the case the paper cannot finish: the T-junction the limit cycle
+leaves cannot be removed without inserting a 3- and 5-valent pair.
+
+Converted from data/geometry/singlemat/geom021.geo, which is in the git history up to commit 97de182
+with the construction and any names above that this file does not have.
+*/
+HEADER;
+FILE_DESCRIPTION(('Open CASCADE Model'),'2;1');
+FILE_NAME('geom021','2026-12-29T19:52:01',(''),(''),
+  'Open CASCADE STEP processor 7.9','CrossGen','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_PROTOCOL_DEFINITION('international standard',
+  'automotive_design',2000,#2);
+#2 = APPLICATION_CONTEXT(
+  'core data for automotive mechanical design processes');
+#3 = SHAPE_DEFINITION_REPRESENTATION(#4,#10);
+#4 = PRODUCT_DEFINITION_SHAPE('','',#5);
+#5 = PRODUCT_DEFINITION('design','',#6,#9);
+#6 = PRODUCT_DEFINITION_FORMATION('','',#7);
+#7 = PRODUCT('geom021','geom021','',(#8));
+#8 = PRODUCT_CONTEXT('',#2,'mechanical');
+#9 = PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design');
+#10 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#11,#15),#69);
+#11 = AXIS2_PLACEMENT_3D('',#12,#13,#14);
+#12 = CARTESIAN_POINT('',(0.,0.,0.));
+#13 = DIRECTION('',(0.,0.,1.));
+#14 = DIRECTION('',(1.,0.,-0.));
+#15 = SHELL_BASED_SURFACE_MODEL('',(#16));
+#16 = OPEN_SHELL('',(#17));
+#17 = ADVANCED_FACE('mat1',(#18,#53),#64,.T.);
+#18 = FACE_BOUND('',#19,.T.);
+#19 = EDGE_LOOP('',(#20,#30,#39,#47));
+#20 = ORIENTED_EDGE('',*,*,#21,.F.);
+#21 = EDGE_CURVE('',#22,#24,#26,.T.);
+#22 = VERTEX_POINT('',#23);
+#23 = CARTESIAN_POINT('',(0.995941765366,9.E-02,0.));
+#24 = VERTEX_POINT('',#25);
+#25 = CARTESIAN_POINT('',(0.62,9.E-02,0.));
+#26 = LINE('',#27,#28);
+#27 = CARTESIAN_POINT('',(1.22,9.E-02,0.));
+#28 = VECTOR('',#29,1.);
+#29 = DIRECTION('',(-1.,0.,0.));
+#30 = ORIENTED_EDGE('',*,*,#31,.T.);
+#31 = EDGE_CURVE('',#22,#32,#34,.T.);
+#32 = VERTEX_POINT('',#33);
+#33 = CARTESIAN_POINT('',(0.995941765366,-9.E-02,0.));
+#34 = ELLIPSE('',#35,1.,1.);
+#35 = AXIS2_PLACEMENT_3D('',#36,#37,#38);
+#36 = CARTESIAN_POINT('',(0.,0.,0.));
+#37 = DIRECTION('',(0.,0.,1.));
+#38 = DIRECTION('',(1.,0.,-0.));
+#39 = ORIENTED_EDGE('',*,*,#40,.F.);
+#40 = EDGE_CURVE('',#41,#32,#43,.T.);
+#41 = VERTEX_POINT('',#42);
+#42 = CARTESIAN_POINT('',(0.62,-9.E-02,0.));
+#43 = LINE('',#44,#45);
+#44 = CARTESIAN_POINT('',(0.62,-9.E-02,0.));
+#45 = VECTOR('',#46,1.);
+#46 = DIRECTION('',(1.,0.,0.));
+#47 = ORIENTED_EDGE('',*,*,#48,.F.);
+#48 = EDGE_CURVE('',#24,#41,#49,.T.);
+#49 = LINE('',#50,#51);
+#50 = CARTESIAN_POINT('',(0.62,9.E-02,0.));
+#51 = VECTOR('',#52,1.);
+#52 = DIRECTION('',(0.,-1.,0.));
+#53 = FACE_BOUND('',#54,.T.);
+#54 = EDGE_LOOP('',(#55));
+#55 = ORIENTED_EDGE('',*,*,#56,.F.);
+#56 = EDGE_CURVE('',#57,#57,#59,.T.);
+#57 = VERTEX_POINT('',#58);
+#58 = CARTESIAN_POINT('',(0.45,0.,0.));
+#59 = ELLIPSE('',#60,0.45,0.45);
+#60 = AXIS2_PLACEMENT_3D('',#61,#62,#63);
+#61 = CARTESIAN_POINT('',(0.,0.,0.));
+#62 = DIRECTION('',(0.,0.,1.));
+#63 = DIRECTION('',(1.,0.,-0.));
+#64 = PLANE('',#65);
+#65 = AXIS2_PLACEMENT_3D('',#66,#67,#68);
+#66 = CARTESIAN_POINT('',(-6.409875621279E-17,8.737595245399E-17,0.));
+#67 = DIRECTION('',(0.,0.,1.));
+#68 = DIRECTION('',(1.,0.,-0.));
+#69 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) 
+GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#73)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
+(#70,#71,#72)) REPRESENTATION_CONTEXT('Context #1',
+  '3D Context with UNIT and UNCERTAINTY') );
+#70 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#71 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#72 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#73 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#70,
+  'distance_accuracy_value','confusion accuracy');
+#74 = PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7));
+ENDSEC;
+END-ISO-10303-21;

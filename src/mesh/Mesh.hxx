@@ -138,7 +138,7 @@ struct CircleFit {
 // carrying the same material id, any two of which are joined by a path of
 // edge-adjacent triangles that never crosses a material interface. This is
 // the granularity circle detection has to work at, not the material: in
-// data/geometry/multimat/bubbles.geo material 2 is a single id spread over
+// data/geometry/multimat/bubbles.step material 2 is a single id spread over
 // ten disjoint disks, and fitting one circle to all ten at once fits nothing.
 struct MaterialComponent {
     int matId = 0;
@@ -161,7 +161,7 @@ class Mesh {
     std::vector<bool> isBoundaryVertex; // Boolean flag per vertex indicating if it's a boundary vertex
     // Material ID per triangle, one entry per triangle. Single-material meshes
     // carry all 1s. An .obj sets these from its `usemtl mat<id>` lines, which
-    // Mesh2Dgmsh writes from the Physical Surface tags of the .geo.
+    // Mesh2D writes from the face names of the .step file.
     std::vector<int> triangleMatId;
 
     // Edge data structures

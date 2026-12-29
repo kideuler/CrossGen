@@ -646,7 +646,7 @@ int selfTest() {
         // Stage 6 stalls: multimat/geom001 ended at 29054 blocks.
         // The circle goes in as a constrained loop, not a hole, so the
         // interface is a polyline of the mesh's own edges -- what a conformal
-        // .geo gives -- rather than the staircase a material tag laid over a
+        // .step gives -- rather than the staircase a material tag laid over a
         // free triangulation would make, whose every vertex is a real kink.
         auto mesh = meshLoops({{{0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}},
                                circlePoints(1.0, 1.0, 0.6, 48)},

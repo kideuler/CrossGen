@@ -13,6 +13,8 @@
 
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
 #include <Standard_Failure.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
@@ -141,6 +143,20 @@ auto construct(const char *what, F &&f) -> decltype(f()) {
         throw std::invalid_argument(std::string(what) + ": " + describe(e));
     }
 }
+
+// OpenCASCADE's translators report to the default messenger, which prints to
+// the console. The pipelines' drivers own the console, so the printers are
+// taken away for the length of a read or a write and put back after.
+class QuietKernel {
+public:
+    QuietKernel() : saved(Message::DefaultMessenger()->Printers()) {
+        Message::DefaultMessenger()->ChangePrinters().Clear();
+    }
+    ~QuietKernel() { Message::DefaultMessenger()->ChangePrinters() = saved; }
+
+private:
+    Message_SequenceOfPrinters saved;
+};
 
 // Reaches into the public classes, which name this struct as a friend.
 struct Access {

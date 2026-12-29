@@ -98,7 +98,7 @@ mesh::QuadMesh makeTwoMaterialGrid(int nx, int ny, double w, double h, double ji
 // An annulus: nSeg quads around, nRing across. Both rims are closed feature
 // loops with no corner anywhere on them, which is the case the closed-loop
 // anchor exists for -- at nSeg = 24 each rim node turns by 15 degrees, the same
-// discretisation data/geometry/multimat/bubbles.geo asks of its inclusions, and
+// discretisation data/geometry/multimat/bubbles.step asks of its inclusions, and
 // well inside the 45-degree corner tolerance.
 //
 // `skew` unevens the angular spacing, so the rims start with a discretisation a
