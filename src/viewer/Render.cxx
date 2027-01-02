@@ -7,86 +7,15 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <iomanip>
-#include <sstream>
+#include <initializer_list>
+#include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
 #include <Eigen/Dense>
 
 namespace viewer {
-
-// ============================================================================
-// Console implementation
-// ============================================================================
-
-void Console::log(const std::string &msg) {
-    lines_.push_back(msg);
-    // Keep only the last maxLines_ entries
-    if (static_cast<int>(lines_.size()) > maxLines_) {
-        lines_.erase(lines_.begin());
-    }
-}
-
-void Console::clear() {
-    lines_.clear();
-}
-
-void Console::draw(int fbw, int fbh, float startY) const {
-    if (lines_.empty()) return;
-
-    // Save current projection/modelview and set up screen-space orthographic
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    float scale = 2.0f * textScale();
-    float charH = 8.0f * scale;
-    float padding = 8.0f;
-    float lineSpacing = charH + 2.0f;
-    
-    // Calculate console dimensions
-    float consoleHeight = lines_.size() * lineSpacing + padding * 2;
-    float consoleWidth = fbw - 20.0f;  // nearly full width with margins
-    
-    // Draw semi-transparent background
-    viewer::color4f(0.0f, 0.0f, 0.0f, 0.6f);
-    glBegin(GL_QUADS);
-    glVertex2f(10.0f, startY - padding);
-    glVertex2f(10.0f + consoleWidth, startY - padding);
-    glVertex2f(10.0f + consoleWidth, startY + consoleHeight - padding);
-    glVertex2f(10.0f, startY + consoleHeight - padding);
-    glEnd();
-
-    // Draw border
-    viewer::color3f(0.3f, 0.6f, 0.3f);
-    viewer::lineWidth(1.0f);
-    glBegin(GL_LINE_LOOP);
-    glVertex2f(10.0f, startY - padding);
-    glVertex2f(10.0f + consoleWidth, startY - padding);
-    glVertex2f(10.0f + consoleWidth, startY + consoleHeight - padding);
-    glVertex2f(10.0f, startY + consoleHeight - padding);
-    glEnd();
-
-    // Restore matrices for text drawing
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-
-    // Draw each line using drawTextOverlay (it sets up its own projection)
-    float y = startY;
-    for (const auto &line : lines_) {
-        drawTextOverlay(fbw, fbh, line.c_str(), 18.0f, y, 0.4f, 0.9f, 0.4f);
-        y += lineSpacing;
-    }
-}
 
 // ============================================================================
 // Mesh drawing
@@ -381,6 +310,10 @@ void drawTriangleCrossField(const Mesh &m, const DualMBO &dualMBO, double scale)
 }
 
 void drawDisk3D(const Point &center, double radius, float baseR, float baseG, float baseB, int segments) {
+    // Adapted to the canvas once and shaded after that. Each shade put through
+    // it on its own would light a pale disk from behind on the white one.
+    viewer::adaptForLight(baseR, baseG, baseB);
+
     // Fake light direction in view space (towards viewer, slightly to top-right)
     Eigen::Vector3d L = Eigen::Vector3d(0.4, 0.4, 0.8).normalized();
 
@@ -388,7 +321,7 @@ void drawDisk3D(const Point &center, double radius, float baseR, float baseG, fl
     // Center normal pointing out of screen (0,0,1)
     double ndotl_center = std::max(0.0, L[2]);
     double shade_center = 0.3 + 0.7 * ndotl_center; // ambient + diffuse
-    viewer::color3f(baseR * shade_center, baseG * shade_center, baseB * shade_center);
+    viewer::color3fRaw(baseR * shade_center, baseG * shade_center, baseB * shade_center);
     glVertex2d(center[0], center[1]);
 
     // Rim vertices: compute per-vertex shading by mapping disk to sphere cap
@@ -406,7 +339,7 @@ void drawDisk3D(const Point &center, double radius, float baseR, float baseG, fl
         N.normalize();
         double ndotl = std::max(0.0, N.dot(L));
         double shade = 0.25 + 0.75 * ndotl; // ambient + diffuse
-        viewer::color3f(baseR * shade, baseG * shade, baseB * shade);
+        viewer::color3fRaw(baseR * shade, baseG * shade, baseB * shade);
         glVertex2d(x, y);
     }
     glEnd();
@@ -418,169 +351,48 @@ void drawDisk3D(const Point &center, double radius, float baseR, float baseG, fl
         double ang = (static_cast<double>(i) / segments) * 2.0 * M_PI;
         double x = center[0] + radius * std::cos(ang);
         double y = center[1] + radius * std::sin(ang);
-        viewer::color3f(baseR * 0.5f, baseG * 0.5f, baseB * 0.5f);
+        viewer::color3fRaw(baseR * 0.5f, baseG * 0.5f, baseB * 0.5f);
         glVertex2d(x, y);
     }
     glEnd();
 }
 
-// Simple 5x7 bitmap font for basic ASCII characters (space through ~)
-// Each character is stored as 7 bytes, one per row, with 5 bits per row.
-static const unsigned char kFont5x7[95][7] = {
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // ' '
-    {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, // '!'
-    {0x0A,0x0A,0x00,0x00,0x00,0x00,0x00}, // '"'
-    {0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A}, // '#'
-    {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, // '$'
-    {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, // '%'
-    {0x08,0x14,0x14,0x08,0x15,0x12,0x0D}, // '&'
-    {0x04,0x04,0x00,0x00,0x00,0x00,0x00}, // '\''
-    {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, // '('
-    {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, // ')'
-    {0x00,0x04,0x15,0x0E,0x15,0x04,0x00}, // '*'
-    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, // '+'
-    {0x00,0x00,0x00,0x00,0x00,0x04,0x08}, // ','
-    {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, // '-'
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x04}, // '.'
-    {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, // '/'
-    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, // '0'
-    {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, // '1'
-    {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}, // '2'
-    {0x0E,0x11,0x01,0x06,0x01,0x11,0x0E}, // '3'
-    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, // '4'
-    {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, // '5'
-    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, // '6'
-    {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, // '7'
-    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, // '8'
-    {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, // '9'
-    {0x00,0x00,0x04,0x00,0x00,0x04,0x00}, // ':'
-    {0x00,0x00,0x04,0x00,0x00,0x04,0x08}, // ';'
-    {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, // '<'
-    {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, // '='
-    {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, // '>'
-    {0x0E,0x11,0x01,0x06,0x04,0x00,0x04}, // '?'
-    {0x0E,0x11,0x17,0x15,0x17,0x10,0x0E}, // '@'
-    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, // 'A'
-    {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, // 'B'
-    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, // 'C'
-    {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}, // 'D'
-    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, // 'E'
-    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, // 'F'
-    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0E}, // 'G'
-    {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, // 'H'
-    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, // 'I'
-    {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, // 'J'
-    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, // 'K'
-    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, // 'L'
-    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, // 'M'
-    {0x11,0x19,0x15,0x13,0x11,0x11,0x11}, // 'N'
-    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, // 'O'
-    {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, // 'P'
-    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, // 'Q'
-    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, // 'R'
-    {0x0E,0x11,0x10,0x0E,0x01,0x11,0x0E}, // 'S'
-    {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, // 'T'
-    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, // 'U'
-    {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, // 'V'
-    {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}, // 'W'
-    {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, // 'X'
-    {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, // 'Y'
-    {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, // 'Z'
-    {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, // '['
-    {0x00,0x10,0x08,0x04,0x02,0x01,0x00}, // '\\'
-    {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, // ']'
-    {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, // '^'
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, // '_'
-    {0x08,0x04,0x00,0x00,0x00,0x00,0x00}, // '`'
-    {0x00,0x00,0x0E,0x01,0x0F,0x11,0x0F}, // 'a'
-    {0x10,0x10,0x1E,0x11,0x11,0x11,0x1E}, // 'b'
-    {0x00,0x00,0x0E,0x11,0x10,0x11,0x0E}, // 'c'
-    {0x01,0x01,0x0F,0x11,0x11,0x11,0x0F}, // 'd'
-    {0x00,0x00,0x0E,0x11,0x1F,0x10,0x0E}, // 'e'
-    {0x06,0x08,0x1E,0x08,0x08,0x08,0x08}, // 'f'
-    {0x00,0x00,0x0F,0x11,0x0F,0x01,0x0E}, // 'g'
-    {0x10,0x10,0x1E,0x11,0x11,0x11,0x11}, // 'h'
-    {0x04,0x00,0x0C,0x04,0x04,0x04,0x0E}, // 'i'
-    {0x02,0x00,0x06,0x02,0x02,0x12,0x0C}, // 'j'
-    {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, // 'k'
-    {0x0C,0x04,0x04,0x04,0x04,0x04,0x0E}, // 'l'
-    {0x00,0x00,0x1A,0x15,0x15,0x11,0x11}, // 'm'
-    {0x00,0x00,0x1E,0x11,0x11,0x11,0x11}, // 'n'
-    {0x00,0x00,0x0E,0x11,0x11,0x11,0x0E}, // 'o'
-    {0x00,0x00,0x1E,0x11,0x1E,0x10,0x10}, // 'p'
-    {0x00,0x00,0x0F,0x11,0x0F,0x01,0x01}, // 'q'
-    {0x00,0x00,0x16,0x19,0x10,0x10,0x10}, // 'r'
-    {0x00,0x00,0x0F,0x10,0x0E,0x01,0x1E}, // 's'
-    {0x08,0x08,0x1E,0x08,0x08,0x09,0x06}, // 't'
-    {0x00,0x00,0x11,0x11,0x11,0x11,0x0F}, // 'u'
-    {0x00,0x00,0x11,0x11,0x11,0x0A,0x04}, // 'v'
-    {0x00,0x00,0x11,0x11,0x15,0x15,0x0A}, // 'w'
-    {0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}, // 'x'
-    {0x00,0x00,0x11,0x11,0x0F,0x01,0x0E}, // 'y'
-    {0x00,0x00,0x1F,0x02,0x04,0x08,0x1F}, // 'z'
-    {0x02,0x04,0x04,0x08,0x04,0x04,0x02}, // '{'
-    {0x04,0x04,0x04,0x04,0x04,0x04,0x04}, // '|'
-    {0x08,0x04,0x04,0x02,0x04,0x04,0x08}, // '}'
-    {0x00,0x00,0x08,0x15,0x02,0x00,0x00}, // '~'
-};
+// ── singularities ────────────────────────────────────────────────────────────
 
-void drawTextOverlay(int fbw, int fbh, const char *text, float x, float y, float r, float g, float b) {
+namespace {
 
-    // Save current projection/modelview and set up screen-space orthographic
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
+const Legend::Row kPlusQuarter{0.2f, 0.2f, 0.95f, "index +1/4, valence 3", Legend::Mark::Disk};
+const Legend::Row kMinusQuarter{0.95f, 0.2f, 0.2f, "index -1/4, valence 5", Legend::Mark::Disk};
 
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    viewer::color3f(r, g, b);
-    
-    float scale = 2.0f * textScale(); // readability, times the export scale
-    float charW = 6.0f * scale;  // 5 pixels + 1 spacing
-    float charH = 8.0f * scale;  // 7 pixels + 1 spacing
-    
-    float curX = x;
-    float curY = y;
-
-    glBegin(GL_QUADS);
-    for (const char *p = text; *p; ++p) {
-        if (*p == '\n') {
-            curX = x;
-            curY += charH;
-            continue;
-        }
-
-        int ch = static_cast<unsigned char>(*p);
-        if (ch < 32 || ch > 126) ch = '?';
-        int idx = ch - 32;
-
-        // Draw character as filled quads for each pixel
-        for (int row = 0; row < 7; ++row) {
-            unsigned char rowBits = kFont5x7[idx][row];
-            for (int col = 0; col < 5; ++col) {
-                if (rowBits & (0x10 >> col)) {
-                    float px = curX + col * scale;
-                    float py = curY + row * scale;
-                    glVertex2f(px, py);
-                    glVertex2f(px + scale, py);
-                    glVertex2f(px + scale, py + scale);
-                    glVertex2f(px, py + scale);
-                }
-            }
-        }
-        curX += charW;
-    }
-    glEnd();
-
-    // Restore matrices
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
+void drawSingularity(const Point &p, double radius, bool positive) {
+    const Legend::Row &c = positive ? kPlusQuarter : kMinusQuarter;
+    drawDisk3D(p, radius, c.r, c.g, c.b);
 }
+
+} // namespace
+
+void drawSingularities(const Mesh &m, const PolyField &field, double radius) {
+    for (const auto &[vertex, index4] : field.uSingularities) {
+        if (vertex < 0 || vertex >= static_cast<int>(m.vertices.size())) continue;
+        if (index4 == 1 || index4 == -1) drawSingularity(m.vertices[vertex], radius, index4 > 0);
+    }
+}
+
+void drawSingularities(const Mesh &m, const CrossField &field, double radius) {
+    for (const auto &[triangle, index] : field.singularTriangles) {
+        if (triangle < 0 || triangle >= static_cast<int>(m.triangles.size())) continue;
+        drawSingularity(triangleCentroid(m, m.triangles[triangle]), radius, index > 0);
+    }
+}
+
+void drawSingularities(const Mesh &m, const DualMBO &field, double radius) {
+    for (const auto &[vertex, index] : field.singularVertices) {
+        if (vertex < 0 || vertex >= static_cast<int>(m.vertices.size())) continue;
+        drawSingularity(m.vertices[vertex], radius, index > 0);
+    }
+}
+
+Legend singularityLegend() { return {"singularities", {kPlusQuarter, kMinusQuarter}}; }
 
 void drawMedialAxis(const MedialAxis &ma, double vertexRadius) {
     // Draw medial axis edges (Voronoi dual edges) in orange
@@ -619,8 +431,6 @@ void medialClassColor(MedialColor c, float alpha) {
 } // namespace
 
 void drawMedialTMesh(const MedialAxisTMesh &tm, double cornerRadius) {
-    const MedialAxis &ma = *tm.axis;
-
     // ── Block fills ──
     //
     // One fan per block, from its centroid. A template block is star-shaped
@@ -968,131 +778,31 @@ void drawQuantizedLayout(const QuadLayoutQuant &lq, double vertexRadius) {
     viewer::lineWidth(1.0f);
 }
 
-namespace {
-
-// Fewer decimals for a coarse step (ticks land on whole numbers) and more
-// for a fine one, so a label never reads as more precise than the spacing
-// it names, e.g. step=0.05 -> "0.05" not "0.050000" or "0".
-std::string formatAxisTick(double v, double step) {
-    int decimals = 0;
-    if (step > 0.0 && step < 1.0) {
-        decimals = static_cast<int>(std::ceil(-std::log10(step)));
-        decimals = std::clamp(decimals, 0, 6);
-    }
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(decimals) << v;
-    return oss.str();
-}
-
-} // namespace
-
-void drawAxis(const ViewState &vs) {
-    // The switch is here and not at the fifteen call sites, for the same reason
-    // the theme's is inside color3f: one place to keep in step.
-    if (!axisVisible()) return;
-
-    double worldW = 1.0, worldH = 1.0;
-    computeWorldBox(vs, worldW, worldH);
-
-    const double left   = vs.cx - 0.5 * worldW;
-    const double right  = vs.cx + 0.5 * worldW;
-    const double bottom = vs.cy - 0.5 * worldH;
-    const double top    = vs.cy + 0.5 * worldH;
-
-    // Round the tick spacing to 1/2/5 * 10^n so it reads as a scale rather
-    // than an arbitrary fraction of the view, with roughly 8 ticks across
-    // the wider extent.
-    const double ext = std::max(worldW, worldH);
-    const double rawStep = ext / 8.0;
-    const double mag = std::pow(10.0, std::floor(std::log10(std::max(rawStep, 1e-12))));
-    const double norm = rawStep / mag;
-    const double niceNorm = (norm < 1.5) ? 1.0 : (norm < 3.0) ? 2.0 : (norm < 7.0) ? 5.0 : 10.0;
-    const double step = niceNorm * mag;
-    const double tick = 0.01 * ext;
-
-    viewer::lineWidth(1.5f);
-
-    viewer::color3f(0.85f, 0.3f, 0.3f);
-    glBegin(GL_LINES);
-    glVertex2d(left, 0.0);
-    glVertex2d(right, 0.0);
-    for (double x = std::ceil(left / step) * step; x <= right; x += step) {
-        if (std::fabs(x) < 1e-9) continue; // the axes already cross at the origin
-        glVertex2d(x, -tick);
-        glVertex2d(x, tick);
-    }
-    glEnd();
-
-    viewer::color3f(0.3f, 0.8f, 0.35f);
-    glBegin(GL_LINES);
-    glVertex2d(0.0, bottom);
-    glVertex2d(0.0, top);
-    for (double y = std::ceil(bottom / step) * step; y <= top; y += step) {
-        if (std::fabs(y) < 1e-9) continue;
-        glVertex2d(-tick, y);
-        glVertex2d(tick, y);
-    }
-    glEnd();
-
-    viewer::lineWidth(1.0f);
-
-    // Numeric labels in screen space. drawTextOverlay sets up its own
-    // screen-space projection (0..fbw, 0..fbh, top-left origin) rather than
-    // reusing the world ortho above, so each tick's world position is mapped
-    // through the same left/right/bottom/top box by hand; vs.fbw/fbh is the
-    // physical size of whatever viewport is currently bound (the full window,
-    // or a split-screen half via applyHalfOrtho), so this lines up in both.
-    const int fbw = std::max(1, vs.fbw);
-    const int fbh = std::max(1, vs.fbh);
-    auto worldToScreen = [&](double wx, double wy, float &sx, float &sy) {
-        sx = static_cast<float>((wx - left) / (right - left) * fbw);
-        sy = static_cast<float>((1.0 - (wy - bottom) / (top - bottom)) * fbh);
-    };
-
-    for (double x = std::ceil(left / step) * step; x <= right; x += step) {
-        if (std::fabs(x) < 1e-9) continue;
-        float sx, sy;
-        worldToScreen(x, 0.0, sx, sy);
-        drawTextOverlay(fbw, fbh, formatAxisTick(x, step).c_str(), sx + 4.0f, sy + 4.0f,
-                        0.95f, 0.55f, 0.55f);
-    }
-    for (double y = std::ceil(bottom / step) * step; y <= top; y += step) {
-        if (std::fabs(y) < 1e-9) continue;
-        float sx, sy;
-        worldToScreen(0.0, y, sx, sy);
-        drawTextOverlay(fbw, fbh, formatAxisTick(y, step).c_str(), sx + 4.0f, sy - 14.0f,
-                        0.55f, 0.9f, 0.6f);
-    }
-    {
-        float sx, sy;
-        worldToScreen(0.0, 0.0, sx, sy);
-        drawTextOverlay(fbw, fbh, "0", sx + 4.0f, sy + 4.0f, 0.75f, 0.75f, 0.75f);
-    }
-}
-
-namespace {
-
-// Diverging ramp: two hues with a neutral gray midpoint, stepped for a dark
-// surface. A quasi-eigenfunction is signed and oscillates about zero, so the
-// job is polarity, not magnitude — zero must land exactly on the neutral, and
-// the two arms must be opposite hues (never a rainbow, never a hue at the
-// midpoint). Blue and red separate under all three CVD types.
+// Two hues with a neutral grey midpoint. What is drawn on it is signed and
+// oscillates about zero, so the job is polarity, not magnitude: zero must land
+// exactly on the neutral, and the two arms must be opposite hues (never a
+// rainbow, never a hue at the midpoint). Blue and red separate under all three
+// kinds of colour blindness.
+//
+// Stepped for each background rather than adapted from the dark one: put
+// through adaptForLight(), the dark ramp is darker half-way than at either end
+// on white, which a field of mostly small values shows as murk.
 void divergingColor(double t, float &r, float &g, float &b) {
-    static const float kNeg[3] = {0.224f, 0.529f, 0.898f}; // #3987e5 blue
-    static const float kMid[3] = {0.220f, 0.220f, 0.208f}; // #383835 neutral
-    static const float kPos[3] = {0.902f, 0.404f, 0.404f}; // #e66767 red
-
-    if (t < -1.0) t = -1.0;
-    if (t > 1.0) t = 1.0;
-
-    const float *end = (t < 0.0) ? kNeg : kPos;
+    t = std::clamp(t, -1.0, 1.0);
+    const bool light = lightBackground();
+    static const float kMidLight[3] = {0.80f, 0.80f, 0.79f};
+    static const float kNegLight[3] = {0.11f, 0.36f, 0.78f};
+    static const float kPosLight[3] = {0.80f, 0.19f, 0.17f};
+    static const float kMidDark[3] = {0.220f, 0.220f, 0.208f};   // #383835
+    static const float kNegDark[3] = {0.224f, 0.529f, 0.898f};   // #3987e5
+    static const float kPosDark[3] = {0.902f, 0.404f, 0.404f};   // #e66767
+    const float *mid = light ? kMidLight : kMidDark;
+    const float *end = t < 0.0 ? (light ? kNegLight : kNegDark) : (light ? kPosLight : kPosDark);
     const float a = static_cast<float>(std::fabs(t));
-    r = kMid[0] + a * (end[0] - kMid[0]);
-    g = kMid[1] + a * (end[1] - kMid[1]);
-    b = kMid[2] + a * (end[2] - kMid[2]);
+    r = mid[0] + a * (end[0] - mid[0]);
+    g = mid[1] + a * (end[1] - mid[1]);
+    b = mid[2] + a * (end[2] - mid[2]);
 }
-
-} // namespace
 
 void drawScalarField(const Mesh &m, const Eigen::VectorXd &f, double vmax) {
     if (!(vmax > 0.0)) vmax = 1.0;
@@ -1105,70 +815,15 @@ void drawScalarField(const Mesh &m, const Eigen::VectorXd &f, double vmax) {
             if (v < 0 || v >= n) continue;
             float r, g, b;
             divergingColor(f[v] / vmax, r, g, b);
-            viewer::color3f(r, g, b);
+            viewer::color3fRaw(r, g, b);
             glVertex2d(m.vertices[v][0], m.vertices[v][1]);
         }
     }
     glEnd();
 }
 
-void drawScalarFieldLegend(int fbw, int fbh, double vmin, double vmax, const char *title) {
-    const float barW = 220.0f;
-    const float barH = 18.0f;
-    const float x0 = 20.0f;
-    const float y0 = static_cast<float>(fbh) - 70.0f;
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    // The ramp itself, drawn as a strip so the neutral midpoint is visible.
-    const int steps = 64;
-    glBegin(GL_QUAD_STRIP);
-    for (int i = 0; i <= steps; ++i) {
-        const double t = -1.0 + 2.0 * static_cast<double>(i) / steps;
-        float r, g, b;
-        divergingColor(t, r, g, b);
-        viewer::color3f(r, g, b);
-        const float x = x0 + barW * static_cast<float>(i) / steps;
-        glVertex2f(x, y0);
-        glVertex2f(x, y0 + barH);
-    }
-    glEnd();
-
-    // Border
-    viewer::color3f(0.55f, 0.55f, 0.55f);
-    viewer::lineWidth(1.0f);
-    glBegin(GL_LINE_LOOP);
-    glVertex2f(x0, y0);
-    glVertex2f(x0 + barW, y0);
-    glVertex2f(x0 + barW, y0 + barH);
-    glVertex2f(x0, y0 + barH);
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    // Labels: the extremes and the zero level, in ink rather than ramp colors.
-    std::ostringstream lo, hi;
-    lo << std::scientific << std::setprecision(2) << vmin;
-    hi << std::scientific << std::setprecision(2) << vmax;
-
-    drawTextOverlay(fbw, fbh, title, x0, y0 - 22.0f, 0.8f, 0.8f, 0.8f);
-    drawTextOverlay(fbw, fbh, lo.str().c_str(), x0, y0 + barH + 6.0f, 0.8f, 0.8f, 0.8f);
-    drawTextOverlay(fbw, fbh, "0", x0 + 0.5f * barW - 6.0f, y0 + barH + 6.0f, 0.8f, 0.8f, 0.8f);
-    drawTextOverlay(fbw, fbh, hi.str().c_str(), x0 + barW - 60.0f, y0 + barH + 6.0f, 0.8f, 0.8f, 0.8f);
-}
-
-void drawBoundaryEdges(const Mesh &m) {
-    viewer::color3f(0.7f, 0.7f, 0.7f);
+void drawBoundaryEdges(const Mesh &m, float r, float g, float b) {
+    viewer::color3f(r, g, b);
     viewer::lineWidth(2.0f);
     glBegin(GL_LINES);
     for (int beIdx : m.boundaryEdges) {
@@ -1521,6 +1176,26 @@ void drawQuadLayoutNodes(const QuadLayout &layout, double radius) {
 
 namespace {
 
+// A key of the kinds that occur, in the order they are given in.
+template <class Kind>
+Legend keyOf(const std::string &title, std::initializer_list<std::pair<Kind, const char *>> kinds,
+             const std::set<Kind> &there, void (*colour)(Kind, float &, float &, float &), Legend::Mark mark) {
+    Legend l;
+    l.title = title;
+    for (const auto &[kind, label] : kinds) {
+        if (!there.count(kind)) continue;
+        float r, g, b;
+        colour(kind, r, g, b);
+        l.rows.push_back({r, g, b, label, mark});
+    }
+    return l;
+}
+
+// The index a cone counts as in its key: +1, -1 and -2 have a colour each, and
+// the rest share the last.
+constexpr int kOtherIndex = -3;
+int indexShown(int index) { return index == 1 || index == -1 || index == -2 ? index : kOtherIndex; }
+
 // Blue at +1, red at -1, cyan at -2, yellow beyond. The first two follow the
 // convention the rest of the viewer already uses for a cross field's index; the
 // cyan is Fig. 11's colour for the valence-six cones it merges pairs of
@@ -1564,13 +1239,14 @@ void interfaceNodeColor(Interfaces::NodeKind kind, float &r, float &g, float &b)
     }
 }
 
+// The ring around a node whose sectors are no whole quarter turns.
+const Legend::Row kIllPosed{0.80f, 0.25f, 0.25f, "ring: sectors not whole quarter turns", Legend::Mark::Disk};
+
 } // namespace
 
 void drawMaterialFill(const Mesh &m, float alpha) {
     if (m.triangleMatId.size() != m.triangles.size()) return;
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glBegin(GL_TRIANGLES);
     for (std::size_t t = 0; t < m.triangles.size(); ++t) {
         float r, g, b;
@@ -1583,7 +1259,6 @@ void drawMaterialFill(const Mesh &m, float alpha) {
         }
     }
     glEnd();
-    glDisable(GL_BLEND);
 }
 
 void drawInterfaceNetwork(const Interfaces &itf, double nodeRadius, float lineWidth) {
@@ -1606,62 +1281,31 @@ void drawInterfaceNetwork(const Interfaces &itf, double nodeRadius, float lineWi
         const Point &p = m.vertices[n.vertex];
         // The halo is drawn under the disk, so an ill-posed node is a ring
         // rather than a different colour: the kind still has to be readable.
-        if (!n.wellPosed) drawDisk3D(p, 1.6 * nodeRadius, 0.35f, 0.10f, 0.10f);
+        if (!n.wellPosed) drawDisk3D(p, 1.6 * nodeRadius, kIllPosed.r, kIllPosed.g, kIllPosed.b);
         float r, g, b;
         interfaceNodeColor(n.kind, r, g, b);
         drawDisk3D(p, nodeRadius, r, g, b);
     }
 }
 
-void drawInterfaceLegend(int fbw, int fbh, bool separatrixLegendShown) {
-    struct Row { Interfaces::NodeKind kind; const char *label; };
-    static const Row kRows[] = {
-        { Interfaces::NodeKind::Junction,  "junction (3+ branches)" },
-        { Interfaces::NodeKind::Landing,   "landing on dS"          },
-        { Interfaces::NodeKind::Kink,      "kink"                   },
-        { Interfaces::NodeKind::LoopSplit, "loop split"             },
-        { Interfaces::NodeKind::Balance,   "balance corner"         },
-        { Interfaces::NodeKind::Dangling,  "dangling (tag error)"   },
-    };
-    const int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
-
-    const float x0 = 20.0f;
-    const float sw = 16.0f;
-    const float lineH = 22.0f;
-    // Above the cone legend, and above the separatrix legend when that one is
-    // between them.
-    float y0 = static_cast<float>(fbh) - (separatrixLegendShown ? 466.0f : 334.0f);
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < kRowCount; ++i) {
-        float r, g, b;
-        interfaceNodeColor(kRows[i].kind, r, g, b);
-        viewer::color3f(r, g, b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
+Legend interfaceLegend(const Interfaces &itf) {
+    using Kind = Interfaces::NodeKind;
+    std::set<Kind> there;
+    bool illPosed = false;
+    for (const Interfaces::Node &n : itf.nodes()) {
+        there.insert(n.kind);
+        illPosed |= !n.wellPosed;
     }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < kRowCount; ++i) {
-        drawTextOverlay(fbw, fbh, kRows[i].label, x0 + sw + 8.0f, y0 + i * lineH + 2.0f,
-                        0.8f, 0.8f, 0.8f);
-    }
+    Legend key = keyOf<Kind>("interface nodes",
+                             {{Kind::Junction, "junction (3+ branches)"},
+                              {Kind::Landing, "landing on dS"},
+                              {Kind::Kink, "kink"},
+                              {Kind::LoopSplit, "loop split"},
+                              {Kind::Balance, "balance corner"},
+                              {Kind::Dangling, "dangling (tag error)"}},
+                             there, interfaceNodeColor, Legend::Mark::Disk);
+    if (illPosed) key.rows.push_back(kIllPosed);
+    return key;
 }
 
 void drawCones(const Mesh &m, const ConeSingularities &cones, double radius) {
@@ -1679,50 +1323,16 @@ void drawCones(const Mesh &m, const ConeSingularities &cones, double radius) {
     }
 }
 
-void drawConeLegend(int fbw, int fbh) {
-    struct Row { int index; const char *label; };
-    static const Row kRows[] = {
-        {  1, "I=+1  valence 3" },
-        { -1, "I=-1  valence 5" },
-        { -2, "I=-2  valence 6" },
-        { -3, "|I|>2 higher"    },
-    };
-
-    const float x0 = 20.0f;
-    const float sw = 16.0f;                       // swatch side
-    const float lineH = 22.0f;
-    float y0 = static_cast<float>(fbh) - 190.0f;  // above the scalar-field legend
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < 4; ++i) {
-        float r, g, b;
-        coneColor(kRows[i].index, r, g, b);
-        viewer::color3f(r, g, b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
-    }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < 4; ++i) {
-        drawTextOverlay(fbw, fbh, kRows[i].label, x0 + sw + 8.0f, y0 + i * lineH + 2.0f,
-                        0.8f, 0.8f, 0.8f);
-    }
+Legend coneLegend(const std::vector<const ConeSingularities *> &cones) {
+    std::set<int> there;
+    for (const ConeSingularities *set : cones)
+        for (const auto &c : set->getCones()) there.insert(indexShown(c.index));
+    return keyOf<int>("cones",
+                      {{1, "I = +1, valence 3"},
+                       {-1, "I = -1, valence 5"},
+                       {-2, "I = -2, valence 6"},
+                       {kOtherIndex, "|I| > 2, higher"}},
+                      there, coneColor, Legend::Mark::Disk);
 }
 
 // ── TORSION Stage 3F: the combed frames ──────────────────────────────────────
@@ -1780,53 +1390,22 @@ void drawCombedFrames(const Mesh &m, const FieldFrames &ff, double scale) {
     }
 }
 
-void drawCombedFrameLegend(int fbw, int fbh, const FieldFrames &ff) {
-    const std::vector<int> &a = ff.branch();
-    int lo = 0, hi = 0;
-    for (int v : a) { lo = std::min(lo, v); hi = std::max(hi, v); }
-    // More than eight distinct branches and the palette repeats, so the swatch
-    // strip would be claiming a distinction it cannot draw; the range is still
-    // worth saying, and the picture is still worth reading for where the steps
-    // are rather than for which value each patch has.
-    const int rows = std::min(hi - lo + 1, 8);
-
-    const float x0 = 20.0f;
-    const float sw = 16.0f;
-    const float lineH = 22.0f;
-    float y0 = static_cast<float>(fbh) - 190.0f - rows * lineH;
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < rows; ++i) {
+Legend combedFrameLegend(const std::vector<const FieldFrames *> &frames) {
+    std::set<int> there;
+    for (const FieldFrames *ff : frames) there.insert(ff->branch().begin(), ff->branch().end());
+    Legend l;
+    l.title = "branch of the comb";
+    // More than eight distinct branches and the palette repeats, so further
+    // rows would be claiming a distinction the picture cannot draw; it is still
+    // worth reading for where the steps are rather than for which value each
+    // patch has.
+    for (const int a : there) {
+        if (l.rows.size() == 8) break;
         float r, g, b;
-        branchColor(lo + i, r, g, b);
-        viewer::color3f(r, g, b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
+        branchColor(a, r, g, b);
+        l.rows.push_back({r, g, b, "a = " + std::to_string(a), Legend::Mark::Line});
     }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < rows; ++i) {
-        std::string label = "a = " + std::to_string(lo + i);
-        if (i == 0) label += "   (branch of the comb)";
-        drawTextOverlay(fbw, fbh, label.c_str(), x0 + sw + 8.0f,
-                        y0 + i * lineH + 2.0f, 0.8f, 0.8f, 0.8f);
-    }
+    return l;
 }
 
 void drawCuttingGraph(const ConeCut &cut, float lineWidth) {
@@ -1928,7 +1507,7 @@ void drawFlatMetric(const Mesh &m, const FlatMetric &fm, float lineWidth) {
         if (e.newDiagonal || !valid(e.a, e.b)) continue;
         float r, g, b;
         divergingColor(e.t / fm.absMax, r, g, b);
-        viewer::color3f(r, g, b);
+        viewer::color3fRaw(r, g, b);
         glVertex2d(m.vertices[e.a][0], m.vertices[e.a][1]);
         glVertex2d(m.vertices[e.b][0], m.vertices[e.b][1]);
     }
@@ -2336,6 +1915,10 @@ SepClass classifySeparatrix(const Separatrices::Curve &c, double window) {
     }
 }
 
+// The near-miss window in absolute image units, so a boundary-bound curve that
+// grazed a cone can be told from one that did not.
+double grazeWindow(const Separatrices &sep) { return sep.getOptions().nearMissWindow * sep.getReport().extent; }
+
 void separatrixColor(SepClass k, float &r, float &g, float &b) {
     switch (k) {
         case SepClass::Cone:         r = 0.25f; g = 0.90f; b = 0.45f; break;
@@ -2356,10 +1939,7 @@ void drawSeparatrices(const Separatrices &sep, Separatrices::Space space,
     std::vector<Point> pts;
     std::vector<int> breaks;
 
-    // The near-miss window in absolute image units, so a boundary-bound curve
-    // that grazed a cone can be told from one that did not.
-    const Separatrices::Report &rep = sep.getReport();
-    const double window = sep.getOptions().nearMissWindow * rep.extent;
+    const double window = grazeWindow(sep);
 
     // The curves first, then the termini, so a disk is never buried under the
     // line of a curve that happens to pass over it.
@@ -2410,10 +1990,25 @@ void drawSeparatrices(const Separatrices &sep, Separatrices::Space space,
     }
 }
 
+namespace {
+const Legend::Row kBlockSide{0.42f, 0.74f, 1.0f, "block side", Legend::Mark::Line};
+const Legend::Row kMacrovertex{0.15f, 0.88f, 0.30f, "macrovertex", Legend::Mark::Disk};
+const Legend::Row kBlockWall{0.42f, 0.74f, 1.0f, "block wall", Legend::Mark::Line};
+const Legend::Row kMeshEdge{0.78f, 0.80f, 0.84f, "mesh edge", Legend::Mark::Line};
+const Legend::Row kFolded{0.92f, 0.22f, 0.22f, "folded element", Legend::Mark::Fill};
+} // namespace
+
+Legend blockLegend() { return {"blocks", {kBlockSide, kMacrovertex}}; }
+
+Legend quadMeshLegend(bool oneMaterial) {
+    if (!oneMaterial) return {"quadrilateral mesh", {kBlockWall, kFolded}};
+    return {"quadrilateral mesh", {kBlockWall, kMeshEdge, kFolded}};
+}
+
 void drawBlockDecomposition(const BlockDecomposition &decomp, double nodeRadius, float lineWidth) {
     if (decomp.edges.empty()) return;
 
-    viewer::color3f(0.42f, 0.74f, 1.0f);
+    viewer::color3f(kBlockSide.r, kBlockSide.g, kBlockSide.b);
     viewer::lineWidth(lineWidth);
     for (const BlockDecomposition::MacroEdge &me : decomp.edges) {
         if (me.points.size() < 2) continue;
@@ -2426,7 +2021,7 @@ void drawBlockDecomposition(const BlockDecomposition &decomp, double nodeRadius,
     if (nodeRadius <= 0.0) return;
     for (const BlockDecomposition::MacroVertex &mv : decomp.vertices) {
         if (mv.valence <= 0) continue;
-        drawDisk3D(mv.p, nodeRadius, 0.15f, 0.88f, 0.30f);
+        drawDisk3D(mv.p, nodeRadius, kMacrovertex.r, kMacrovertex.g, kMacrovertex.b);
     }
 }
 
@@ -2440,6 +2035,23 @@ struct GridRef {
     const std::vector<int> *vert = nullptr;
 };
 
+// Every quad in its material's tint, if there is a material for each.
+void tintByMaterial(const std::vector<Point> &V, const std::vector<std::array<int, 4>> &Q,
+                    const std::vector<int> &mat) {
+    if (mat.size() != Q.size()) return;
+    auto ok = [&](int v) { return v >= 0 && v < static_cast<int>(V.size()); };
+    glBegin(GL_QUADS);
+    for (std::size_t i = 0; i < Q.size(); ++i) {
+        const auto &q = Q[i];
+        if (!ok(q[0]) || !ok(q[1]) || !ok(q[2]) || !ok(q[3])) continue;
+        float r, g, b;
+        materialColor(mat[i], r, g, b);
+        viewer::color4f(r, g, b, 0.30f);
+        for (int k = 0; k < 4; ++k) glVertex2d(V[q[k]][0], V[q[k]][1]);
+    }
+    glEnd();
+}
+
 // The body of drawQuadMesh, written against the arrays rather than against the
 // stage that produced them, so that Stage 10's mesh and the merged mesh of
 // Stage 11 are drawn by one routine and not by two that could drift apart.
@@ -2451,46 +2063,39 @@ void drawQuadMeshArrays(const std::vector<Point> &V,
     if (V.empty() || Q.empty()) return;
 
     auto ok = [&](int v) { return v >= 0 && v < static_cast<int>(V.size()); };
-    auto signedArea = [&](const std::array<int, 4> &q) {
-        double a = 0.0;
-        for (int k = 0; k < 4; ++k) {
-            const Point &p = V[q[k]];
-            const Point &n = V[q[(k + 1) & 3]];
-            a += p[0] * n[1] - n[0] * p[1];
-        }
-        return 0.5 * a;
+    // The Jacobian at corner k, whose sign says whether the element turns the
+    // right way there.
+    auto cornerJacobian = [&](const std::array<int, 4> &q, int k) {
+        const Point &p = V[q[k]], &next = V[q[(k + 1) & 3]], &last = V[q[(k + 3) & 3]];
+        return (next[0] - p[0]) * (last[1] - p[1]) - (next[1] - p[1]) * (last[0] - p[0]);
     };
 
     // The materials, filled, under everything -- including under the folds, so
     // a folded element in the middle of a region still reads as red.
-    if (materialFill && mat.size() == Q.size()) {
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glBegin(GL_QUADS);
-        for (std::size_t i = 0; i < Q.size(); ++i) {
-            const auto &q = Q[i];
-            if (!ok(q[0]) || !ok(q[1]) || !ok(q[2]) || !ok(q[3])) continue;
-            float r, g, b;
-            materialColor(mat[i], r, g, b);
-            viewer::color4f(r, g, b, 0.30f);
-            for (int k = 0; k < 4; ++k) glVertex2d(V[q[k]][0], V[q[k]][1]);
-        }
-        glEnd();
-        glDisable(GL_BLEND);
-    }
+    if (materialFill) tintByMaterial(V, Q, mat);
 
-    // The folds, filled, over the material tint and under everything else.
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    viewer::color4f(0.92f, 0.22f, 0.22f, 0.55f);
-    glBegin(GL_QUADS);
+    // The folds, filled, over the material tint and under everything else. An
+    // element is one where any corner of it turns the wrong way, as
+    // mesh::QuadMesh and the smoother's report count them: a dart has a positive
+    // area and no finite element code will take it. It is filled as two
+    // triangles from its worst corner, which is where a dart has to be cut for
+    // both of them to be inside it.
+    viewer::color4f(kFolded.r, kFolded.g, kFolded.b, 0.55f);
+    glBegin(GL_TRIANGLES);
     for (const auto &q : Q) {
         if (!ok(q[0]) || !ok(q[1]) || !ok(q[2]) || !ok(q[3])) continue;
-        if (signedArea(q) > 0.0) continue;
-        for (int k = 0; k < 4; ++k) glVertex2d(V[q[k]][0], V[q[k]][1]);
+        // A triangle, its last corner given twice (drawElements()).
+        if (q[3] == q[2]) continue;
+        int worst = 0;
+        for (int k = 1; k < 4; ++k)
+            if (cornerJacobian(q, k) < cornerJacobian(q, worst)) worst = k;
+        if (cornerJacobian(q, worst) > 0.0) continue;
+        for (const int k : {0, 1, 2, 0, 2, 3}) {
+            const Point &p = V[q[(worst + k) & 3]];
+            glVertex2d(p[0], p[1]);
+        }
     }
     glEnd();
-    glDisable(GL_BLEND);
 
     // Every edge once. An interior edge is shared by two quads and would
     // otherwise be laid down twice, which on a translucent line reads as a
@@ -2548,7 +2153,7 @@ void drawQuadMeshArrays(const std::vector<Point> &V,
             glVertex2d(V[e.first.second][0],  V[e.first.second][1]);
         }
     } else {
-        viewer::color3f(0.78f, 0.80f, 0.84f);
+        viewer::color3f(kMeshEdge.r, kMeshEdge.g, kMeshEdge.b);
         for (const auto &e : edges) {
             glVertex2d(V[e.first.first][0],   V[e.first.first][1]);
             glVertex2d(V[e.first.second][0],  V[e.first.second][1]);
@@ -2562,7 +2167,7 @@ void drawQuadMeshArrays(const std::vector<Point> &V,
     // The block walls: the four sides of each structured grid, taken off the
     // block's own vertex array rather than off the arrangement, so a block that
     // was skipped leaves a gap here exactly as it does in the mesh.
-    viewer::color3f(0.42f, 0.74f, 1.0f);
+    viewer::color3f(kBlockWall.r, kBlockWall.g, kBlockWall.b);
     viewer::lineWidth(blockLineWidth);
     for (const GridRef &b : grids) {
         const int ns = b.ns, nt = b.nt;
@@ -2653,6 +2258,16 @@ int regularValence(double angle) {
     return std::min(4, std::max(1, t));
 }
 
+// The quarter turns a protected vertex of the model takes out of Sec. 4's
+// identity, and the ones a vertex of the carrier is off by.
+int cornerIndex(const PlanarDomain &D, size_t v) {
+    return D.loopOf[v] >= 0 ? 2 - regularValence(D.targetAngle[v]) : 0;
+}
+int defectIndex(const SquareCarrier &C, int v) {
+    if (C.valence[v] <= 0) return 0;
+    return C.boundaryVertex[v] ? C.targetValence(v) - C.valence[v] : 4 - C.valence[v];
+}
+
 std::vector<GridRef> gridsOf(const BlockMesh &bm) {
     std::vector<GridRef> g;
     g.reserve(bm.blocks().size());
@@ -2674,9 +2289,8 @@ void drawPlanarDomain(const PlanarDomain &D, double radius) {
     const Mesh &m = D.getMesh();
     for (size_t v = 0; v < D.protectedVertex.size() && v < m.vertices.size(); ++v) {
         if (!D.protectedVertex[v]) continue;
-        const int index = D.loopOf[v] >= 0 ? 2 - regularValence(D.targetAngle[v]) : 0;
         float r, g, b;
-        atlasIndexColor(index, r, g, b);
+        atlasIndexColor(cornerIndex(D, v), r, g, b);
         drawDisk3D(m.vertices[v], radius, r, g, b);
     }
 }
@@ -2732,8 +2346,7 @@ void drawSquareCarrier(const SquareCarrier &C, float lineWidth, double radius, b
 void drawCarrierDefects(const SquareCarrier &C, double radius) {
     if (!(radius > 0.0)) return;
     for (int v = 0; v < C.numVertices(); ++v) {
-        if (C.valence[v] <= 0) continue;
-        const int index = C.boundaryVertex[v] ? C.targetValence(v) - C.valence[v] : 4 - C.valence[v];
+        const int index = defectIndex(C, v);
         if (index == 0) continue;
         float r, g, b;
         atlasIndexColor(index, r, g, b);
@@ -2741,104 +2354,42 @@ void drawCarrierDefects(const SquareCarrier &C, double radius) {
     }
 }
 
-void drawATLASLegend(int fbw, int fbh, bool corners) {
-    struct Row { int index; const char *label; };
-    static const Row kCorners[] = {
-        {  1, "+1  convex corner, one cell"   },
-        {  0, " 0  protected, straight"       },
-        { -1, "-1  reflex corner, three cells" },
-        { -2, "-2  a cusp, four cells"        },
-    };
-    static const Row kDefects[] = {
-        {  1, "+1  valence 3, a cell short" },
-        { -1, "-1  valence 5, a cell over"  },
-        { -2, "-2  valence 6"               },
-        { -3, "further off"                 },
-    };
-    const Row *rows = corners ? kCorners : kDefects;
-
-    const float x0 = 20.0f;
-    const float sw = 16.0f;
-    const float lineH = 22.0f;
-    const float y0 = static_cast<float>(fbh) - 190.0f;  // where the cone legend sits
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < 4; ++i) {
-        float r, g, b;
-        atlasIndexColor(rows[i].index, r, g, b);
-        viewer::color3f(r, g, b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
-    }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < 4; ++i) {
-        drawTextOverlay(fbw, fbh, rows[i].label, x0 + sw + 8.0f, y0 + i * lineH + 2.0f,
-                        0.8f, 0.8f, 0.8f);
-    }
+Legend cornerLegend(const PlanarDomain &D) {
+    std::set<int> there;
+    for (size_t v = 0; v < D.protectedVertex.size(); ++v)
+        if (D.protectedVertex[v]) there.insert(cornerIndex(D, v));
+    return keyOf<int>("corner classes",
+                      {{1, "+1, convex corner, one cell"},
+                       {0, "0, protected, straight"},
+                       {-1, "-1, reflex corner, three cells"},
+                       {-2, "-2, a cusp, four cells"}},
+                      there, atlasIndexColor, Legend::Mark::Disk);
 }
 
-// Stage 1b's key. Three rows rather than the other legends' four: the field
-// itself, and a cone of each sign. The swatch for the crosses is the colour
-// drawReferenceField draws them in, so the purple in the picture is named.
-void drawReferenceFieldLegend(int fbw, int fbh) {
-    struct Row { float r, g, b; const char *label; };
-    Row rows[3];
-    rows[0] = { 0.45f, 0.05f, 0.55f, "u = exp(4i phi), one cross per triangle" };
-    atlasIndexColor(1, rows[1].r, rows[1].g, rows[1].b);
-    rows[1].label = "+1/4 cone: a valence-3 vertex is wanted here";
-    atlasIndexColor(-1, rows[2].r, rows[2].g, rows[2].b);
-    rows[2].label = "-1/4 cone: a valence-5 vertex is wanted here";
+Legend defectLegend(const SquareCarrier &C) {
+    std::set<int> there;
+    for (int v = 0; v < C.numVertices(); ++v)
+        if (const int index = defectIndex(C, v)) there.insert(indexShown(index));
+    return keyOf<int>("irregular vertices",
+                      {{1, "+1, valence 3, a cell short"},
+                       {-1, "-1, valence 5, a cell over"},
+                       {-2, "-2, valence 6"},
+                       {kOtherIndex, "further off"}},
+                      there, atlasIndexColor, Legend::Mark::Disk);
+}
 
-    const float x0 = 20.0f;
-    const float sw = 16.0f;
-    const float lineH = 22.0f;
-    const float y0 = static_cast<float>(fbh) - 190.0f;  // where the cone legend sits
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < 3; ++i) {
-        viewer::color3f(rows[i].r, rows[i].g, rows[i].b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
-    }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < 3; ++i) {
-        drawTextOverlay(fbw, fbh, rows[i].label, x0 + sw + 8.0f, y0 + i * lineH + 2.0f,
-                        0.8f, 0.8f, 0.8f);
-    }
+// Stage 1b's key: the field itself, in the colour drawReferenceField draws its
+// crosses in, and its cones.
+Legend referenceFieldLegend(const ReferenceField &F) {
+    std::set<int> there;
+    for (const ReferenceField::Singularity &s : F.cones()) there.insert(s.sign > 0 ? 1 : -1);
+    Legend l = keyOf<int>("reference field",
+                          {{1, "+1/4 cone: a valence-3 vertex is wanted here"},
+                           {-1, "-1/4 cone: a valence-5 vertex is wanted here"}},
+                          there, atlasIndexColor, Legend::Mark::Disk);
+    l.rows.insert(l.rows.begin(),
+                  {0.45f, 0.05f, 0.55f, "u = exp(4i phi), one cross per triangle", Legend::Mark::Line});
+    return l;
 }
 
 void drawQuadMesh(const BlockMesh &bm, float lineWidth, float blockLineWidth, bool materialFill) {
@@ -2864,52 +2415,17 @@ void drawQuadMesh(const mesh::QuadMesh &sm, const BlockQuadMesh &bm, float lineW
                        lineWidth, blockLineWidth, materialFill);
 }
 
-void drawSeparatrixLegend(int fbw, int fbh) {
-    struct Row { SepClass kind; const char *label; };
-    static const Row kRows[] = {
-        { SepClass::Cone,         "ends at a cone"          },
-        { SepClass::Boundary,     "ends through dS"         },
-        { SepClass::Graze,        "grazed a cone, went on"  },
-        { SepClass::Unterminated, "ended nowhere"           },
-        { SepClass::Untraceable,  "not traceable"           },
-    };
-    const int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
-
-    const float x0 = 20.0f;
-    const float sw = 16.0f;
-    const float lineH = 22.0f;
-    float y0 = static_cast<float>(fbh) - 312.0f;  // above the cone legend
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1); // top-left origin
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    glBegin(GL_QUADS);
-    for (int i = 0; i < kRowCount; ++i) {
-        float r, g, b;
-        separatrixColor(kRows[i].kind, r, g, b);
-        viewer::color3f(r, g, b);
-        const float y = y0 + i * lineH;
-        glVertex2f(x0, y);
-        glVertex2f(x0 + sw, y);
-        glVertex2f(x0 + sw, y + sw);
-        glVertex2f(x0, y + sw);
-    }
-    glEnd();
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    for (int i = 0; i < kRowCount; ++i) {
-        drawTextOverlay(fbw, fbh, kRows[i].label, x0 + sw + 8.0f, y0 + i * lineH + 2.0f,
-                        0.8f, 0.8f, 0.8f);
-    }
+Legend separatrixLegend(const std::vector<const Separatrices *> &curves) {
+    std::set<SepClass> there;
+    for (const Separatrices *sep : curves)
+        for (const Separatrices::Curve &c : sep->curves()) there.insert(classifySeparatrix(c, grazeWindow(*sep)));
+    return keyOf<SepClass>("separatrices",
+                           {{SepClass::Cone, "ends at a cone"},
+                            {SepClass::Boundary, "ends through dS"},
+                            {SepClass::Graze, "grazed a cone, went on"},
+                            {SepClass::Unterminated, "ended nowhere"},
+                            {SepClass::Untraceable, "not traceable"}},
+                           there, separatrixColor, Legend::Mark::Line);
 }
 
 // ============================================================================
@@ -2948,28 +2464,6 @@ void fillArrays(const std::vector<float> &xy, const std::vector<float> &rgba) {
 }
 
 } // namespace
-
-// The diverging ramp of the latent on the tokens, stepped for each
-// background rather than adapted from the dark one: drawScalarField's ramp put
-// through adaptForLight is darker half-way than at either end on white, which
-// a field of mostly small values -- the noise -- shows as murk. A neutral grey
-// midpoint and two hues, the lightness monotonic in |t| either way.
-void tokenDivergingColor(double t, float &r, float &g, float &b) {
-    t = std::clamp(t, -1.0, 1.0);
-    const bool light = lightBackground();
-    static const float kMidLight[3] = {0.80f, 0.80f, 0.79f};
-    static const float kNegLight[3] = {0.11f, 0.36f, 0.78f};
-    static const float kPosLight[3] = {0.80f, 0.19f, 0.17f};
-    static const float kMidDark[3] = {0.220f, 0.220f, 0.208f};   // #383835
-    static const float kNegDark[3] = {0.224f, 0.529f, 0.898f};   // #3987e5
-    static const float kPosDark[3] = {0.902f, 0.404f, 0.404f};   // #e66767
-    const float *mid = light ? kMidLight : kMidDark;
-    const float *end = t < 0.0 ? (light ? kNegLight : kNegDark) : (light ? kPosLight : kPosDark);
-    const float a = static_cast<float>(std::fabs(t));
-    r = mid[0] + a * (end[0] - mid[0]);
-    g = mid[1] + a * (end[1] - mid[1]);
-    b = mid[2] + a * (end[2] - mid[2]);
-}
 
 void sequentialColor(double t, float &r, float &g, float &b) {
     t = std::clamp(t, 0.0, 1.0);
@@ -3082,7 +2576,7 @@ void drawTokenDisks(const std::vector<Point> &P, const std::vector<float> &value
         const double v = values[i * stride + channel];
         float r, g, b;
         if (diverging)
-            tokenDivergingColor(v / vmax, r, g, b);
+            divergingColor(v / vmax, r, g, b);
         else
             sequentialColor(v / vmax, r, g, b);
         for (int k = 0; k < kSegments; ++k) {
@@ -3154,6 +2648,12 @@ void drawPackedPoints(const std::vector<bloom::FrontalPacking::Node> &nodes, siz
 void drawElements(const std::vector<Point> &V, const std::vector<std::array<int, 4>> &quads,
                   const std::vector<Triangle> &triangles, const std::vector<int> &materials,
                   float lineWidth, bool materialFill) {
+    // A triangle is a quad with its last corner twice: the same area, and an
+    // edge of no length, which drawQuadMeshArrays() leaves out.
+    std::vector<std::array<int, 4>> Q = quads;
+    for (const Triangle &t : triangles) Q.push_back({t[0], t[1], t[2], t[2]});
+    // The tint first, or the triangles would not have the colour they are named by.
+    if (materialFill) tintByMaterial(V, Q, materials);
     if (!triangles.empty()) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -3163,104 +2663,20 @@ void drawElements(const std::vector<Point> &V, const std::vector<std::array<int,
             for (const int v : t) glVertex2d(V[v][0], V[v][1]);
         glEnd();
     }
-    // A triangle is a quad with its last corner twice: the same area, and an
-    // edge of no length, which the routine leaves out.
-    std::vector<std::array<int, 4>> Q = quads;
-    for (const Triangle &t : triangles) Q.push_back({t[0], t[1], t[2], t[2]});
-    drawQuadMeshArrays(V, Q, materials, {}, lineWidth, 0.0f, materialFill);
+    drawQuadMeshArrays(V, Q, materials, {}, lineWidth, 0.0f, false);
 }
 
-void drawRampLegend(int fbw, int fbh, double vmin, double vmax, const char *title, bool diverging, float x) {
-    const float barW = 220.0f * renderScale();
-    const float barH = 18.0f * renderScale();
-    const float x0 = x * renderScale();
-    const float y0 = static_cast<float>(fbh) - 80.0f * renderScale();
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-    const int steps = 64;
-    glBegin(GL_QUAD_STRIP);
-    for (int i = 0; i <= steps; ++i) {
-        const double t = static_cast<double>(i) / steps;
-        float r, g, b;
-        if (diverging)
-            tokenDivergingColor(2.0 * t - 1.0, r, g, b);
-        else
-            sequentialColor(t, r, g, b);
-        viewer::color3fRaw(r, g, b);
-        const float x = x0 + barW * static_cast<float>(t);
-        glVertex2f(x, y0);
-        glVertex2f(x, y0 + barH);
-    }
-    glEnd();
-    viewer::color3f(0.55f, 0.55f, 0.55f);
-    viewer::lineWidth(1.0f);
-    glBegin(GL_LINE_LOOP);
-    glVertex2f(x0, y0);
-    glVertex2f(x0 + barW, y0);
-    glVertex2f(x0 + barW, y0 + barH);
-    glVertex2f(x0, y0 + barH);
-    glEnd();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-
-    auto label = [](double v) {
-        std::ostringstream oss;
-        oss << std::fixed << std::setprecision(std::fabs(v) < 10.0 ? 1 : 0) << v;
-        return oss.str();
-    };
-    const float below = y0 + barH + 6.0f * renderScale();
-    drawTextOverlay(fbw, fbh, title, x0, y0 - 22.0f * renderScale(), 0.8f, 0.8f, 0.8f);
-    drawTextOverlay(fbw, fbh, label(vmin).c_str(), x0, below, 0.8f, 0.8f, 0.8f);
-    const std::string hi = label(vmax);
-    drawTextOverlay(fbw, fbh, hi.c_str(), x0 + barW - 12.0f * textScale() * static_cast<float>(hi.size()), below,
-                    0.8f, 0.8f, 0.8f);
-    if (diverging)
-        drawTextOverlay(fbw, fbh, "0", x0 + 0.5f * barW - 6.0f * textScale(), below, 0.8f, 0.8f, 0.8f);
-}
-
-void drawProgressBar(int fbw, int fbh, double fraction, const char *label) {
-    fraction = std::clamp(fraction, 0.0, 1.0);
-    const float s = renderScale();
-    const float x0 = 20.0f * s, x1 = static_cast<float>(fbw) - 20.0f * s;
-    const float y1 = static_cast<float>(fbh) - 12.0f * s, y0 = y1 - 8.0f * s;
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0, fbw, fbh, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-    viewer::color3f(0.25f, 0.25f, 0.27f);
-    glBegin(GL_QUADS);
-    glVertex2f(x0, y0);
-    glVertex2f(x1, y0);
-    glVertex2f(x1, y1);
-    glVertex2f(x0, y1);
-    glEnd();
-    viewer::color3f(0.42f, 0.74f, 1.0f);
-    const float xf = x0 + static_cast<float>(fraction) * (x1 - x0);
-    glBegin(GL_QUADS);
-    glVertex2f(x0, y0);
-    glVertex2f(xf, y0);
-    glVertex2f(xf, y1);
-    glVertex2f(x0, y1);
-    glEnd();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
-    if (label && *label) {
-        const float w = 12.0f * textScale() * static_cast<float>(std::string(label).size());
-        drawTextOverlay(fbw, fbh, label, std::max(x0, x1 - w), y0 - 22.0f * s, 0.85f, 0.85f, 0.85f);
-    }
+Legend rampLegend(double vmin, double vmax, const std::string &title, bool diverging) {
+    Legend l;
+    l.title = title;
+    l.low   = vmin;
+    l.high  = vmax;
+    l.zero  = diverging;
+    // Both ramps are stepped for each background by themselves.
+    l.adapts = false;
+    if (diverging) l.ramp = [](double t, float &r, float &g, float &b) { divergingColor(2.0 * t - 1.0, r, g, b); };
+    else           l.ramp = sequentialColor;
+    return l;
 }
 
 } // namespace viewer

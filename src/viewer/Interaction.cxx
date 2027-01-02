@@ -41,12 +41,6 @@ void applyOrtho(const ViewState &view) {
     glLoadIdentity();
 }
 
-void resizeAndApplyOrtho(ViewState &view, int fbw, int fbh) {
-    view.fbw = std::max(1, fbw);
-    view.fbh = std::max(1, fbh);
-    applyOrtho(view);
-}
-
 void panView(ViewState &view, double dxPx, double dyPx) {
     int fbw = std::max(1, view.fbw);
     int fbh = std::max(1, view.fbh);

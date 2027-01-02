@@ -50,11 +50,11 @@ void color4fRaw(float r, float g, float b, float a);
 
 // ── render scale ─────────────────────────────────────────────────────────────
 
-// Line widths, point sizes and the bitmap font are all in pixels, so a
-// supersampled raster export would draw them at a fraction of the weight they
-// have on screen -- a 4x image with 1px edges is a picture of a different
-// mesh. Every such call goes through the wrappers below and is multiplied by
-// this scale, which the PNG export sets to its supersampling factor.
+// Line widths and point sizes are in pixels, so a supersampled raster export
+// would draw them at a fraction of the weight they have on screen -- a 4x image
+// with 1px edges is a picture of a different mesh. Every such call goes through
+// the wrappers below and is multiplied by this scale, which the PNG export sets
+// to its supersampling factor.
 void  setRenderScale(float s);
 float renderScale();
 
@@ -63,19 +63,6 @@ float renderScale();
 // the stream itself carries no width. Clamped to what the driver will accept.
 void lineWidth(float w);
 void pointSize(float s);
-
-// The scale the bitmap font should draw at. Render.cxx multiplies its own
-// pixel scale by this.
-float textScale();
-
-// ── chrome ───────────────────────────────────────────────────────────────────
-
-// The coordinate axis and its tick labels. It is drawn from fifteen places, so
-// the switch lives inside drawAxis() rather than at every call site. Off with
-// the rest of the chrome for a figure: a green crosshair ruled across the model
-// is a thing the viewer wants and a paper does not.
-void setAxisVisible(bool on);
-bool axisVisible();
 
 // ── vector capture (SVG) ─────────────────────────────────────────────────────
 
@@ -95,7 +82,7 @@ bool axisVisible();
 //
 // The capacity is in floats and cannot be grown once the capture has started
 // (the primitives are already gone), so an Overflow return means: draw it
-// again with a bigger one. exportSvg() in CrossGenWidget does that loop.
+// again with a bigger one. Canvas::writePdf() does that loop.
 enum class CaptureResult {
     Ok,
     Overflow,    // the feedback buffer was too small; retry with more

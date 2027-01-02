@@ -2,6 +2,7 @@
 
 #include "viewer/ViewerTypes.hxx"
 #include "viewer/Geometry.hxx"
+#include "viewer/Legend.hxx"
 #include "viewer/GL.hxx"
 
 #include <array>
@@ -45,27 +46,6 @@
 
 namespace viewer {
 
-// Simple on-screen console for displaying log messages
-class Console {
-public:
-    // Add a message to the console
-    void log(const std::string &msg);
-
-    // Clear all messages
-    void clear();
-
-    // Draw the console at the top of the screen.
-    // fbw/fbh are the physical framebuffer dimensions (widget size × devicePixelRatio).
-    void draw(int fbw, int fbh, float startY = 50.0f) const;
-
-    // Set maximum number of lines to display (default 10)
-    void setMaxLines(int n) { maxLines_ = n; }
-
-private:
-    std::vector<std::string> lines_;
-    int maxLines_ = 10;
-};
-
 void drawMesh(const Mesh &m);
 
 // The curves of a STEP model before it is meshed, in the colours drawMesh()
@@ -106,9 +86,13 @@ void drawTriangleCrossField(const Mesh &m, const DualMBO &dualMBO, double scale)
 
 void drawDisk3D(const Point &center, double radius, float baseR, float baseG, float baseB, int segments = 96);
 
-// Draw simple text overlay in screen coordinates (top-left origin).
-// fbw/fbh are the physical framebuffer dimensions.
-void drawTextOverlay(int fbw, int fbh, const char *text, float x, float y, float r, float g, float b);
+// The singularities of a cross field: a blue disk where its index is +1/4, which
+// a layout makes a valence-3 vertex, and a red one where it is -1/4, valence 5.
+// A field per vertex has them on triangles and a field per triangle on vertices.
+void drawSingularities(const Mesh &m, const PolyField &field, double radius);
+void drawSingularities(const Mesh &m, const CrossField &field, double radius);
+void drawSingularities(const Mesh &m, const DualMBO &field, double radius);
+Legend singularityLegend();
 
 // Draw the medial axis (Voronoi edges + vertices) on top of a mesh.
 void drawMedialAxis(const MedialAxis &ma, double vertexRadius);
@@ -139,24 +123,19 @@ void drawMedialTMesh(const MedialAxisTMesh &tm, double cornerRadius);
 // every crossing of two grid lines is a vertex of the final decomposition.
 void drawQuantizedLayout(const QuadLayoutQuant &lq, double vertexRadius = 0.0);
 
-// Draw X/Y coordinate axes through the origin, with tick marks spaced at a
-// "nice" round interval, so the mesh's scale stays readable no matter what
-// mode or phase is on screen. `vs` is the ViewState whose ortho is currently
-// bound (the panel's world box sizes the axis extent and tick spacing).
-void drawAxis(const ViewState &vs);
-
 // Draw only the boundary edges of a mesh.
-void drawBoundaryEdges(const Mesh &m);
+void drawBoundaryEdges(const Mesh &m, float r = 0.7f, float g = 0.7f, float b = 0.7f);
 
 // Fill the mesh with a per-vertex scalar field using a diverging blue/red ramp
 // with a neutral midpoint. The field is a signed quantity oscillating about
 // zero (a quasi-eigenfunction), so the range is taken symmetric: `vmax` should
 // be max|f| and zero always lands on the neutral midpoint.
+// Its key is rampLegend(-vmax, vmax, title, true).
 void drawScalarField(const Mesh &m, const Eigen::VectorXd &f, double vmax);
 
-// Screen-space legend for drawScalarField, drawn bottom-left with the field
-// extents labelled. fbw/fbh are the physical framebuffer dimensions.
-void drawScalarFieldLegend(int fbw, int fbh, double vmin, double vmax, const char *title);
+// The diverging ramp, at t in [-1, 1]: a neutral grey at 0 and blue and red at
+// the ends, stepped for each background, so it is drawn raw (Export.hxx).
+void divergingColor(double t, float &r, float &g, float &b);
 
 // Compute view bounds for a UVGParam parametrization.
 void computeUVGParamBounds(const UVGParam &uvp, double &cx, double &cy, double &baseW, double &baseH);
@@ -270,9 +249,8 @@ void drawMaterialFill(const Mesh &m, float alpha);
 // to find by eye.
 void drawInterfaceNetwork(const Interfaces &itf, double nodeRadius, float lineWidth);
 
-// Screen-space key for those node colours. `separatrixLegendShown` lifts it
-// clear of the separatrix legend when both are on screen.
-void drawInterfaceLegend(int fbw, int fbh, bool separatrixLegendShown);
+// The key of those node colours, for the kinds of node the network has.
+Legend interfaceLegend(const Interfaces &itf);
 
 // ── MERIDIAN: cones, the cutting graph, and the flat cone metric ─────────────
 //
@@ -291,8 +269,10 @@ void drawInterfaceLegend(int fbw, int fbh, bool separatrixLegendShown);
 // there and gets none.
 void drawCones(const Mesh &m, const ConeSingularities &cones, double radius);
 
-// Screen-space key for those colours, bottom-left, above the scalar legend.
-void drawConeLegend(int fbw, int fbh);
+// The key of those colours, for the cones there are. Of several sets, as this
+// key and the two below are where every material is laid out on its own and each
+// has its cones, its frames and its curves.
+Legend coneLegend(const std::vector<const ConeSingularities *> &cones);
 
 // The cutting graph G, with its two kinds of arc kept apart: magenta for the
 // void arcs (HarmonicCut's, one per hole) and amber for the cone arcs (Sec.
@@ -392,8 +372,8 @@ void drawConeFans(const std::vector<ConeFan> &fans);
 // it is zero on every model the cut left a disk.
 void drawCombedFrames(const Mesh &m, const FieldFrames &ff, double scale);
 
-// Screen-space key for the branch palette above, under the cone legend.
-void drawCombedFrameLegend(int fbw, int fbh, const FieldFrames &ff);
+// The key of the branch palette above.
+Legend combedFrameLegend(const std::vector<const FieldFrames *> &frames);
 
 // ── MERIDIAN: the layout Psi on Omega ────────────────────────────────────────
 //
@@ -468,8 +448,8 @@ void drawLayoutUV(const Immersion &imm, const SubdomainLabels *labels,
 void drawSeparatrices(const Separatrices &sep, Separatrices::Space space,
                       double endRadius, float lineWidth);
 
-// Screen-space key for those four colours, under the cone legend.
-void drawSeparatrixLegend(int fbw, int fbh);
+// The key of those colours, for the ends the curves came to.
+Legend separatrixLegend(const std::vector<const Separatrices *> &curves);
 
 // ── The block decomposition, however it was built ───────────────────────────
 //
@@ -484,12 +464,14 @@ void drawSeparatrixLegend(int fbw, int fbh);
 // the same picture either way, because by the time it is a
 // BlockDecomposition it is the same kind of object either way.
 void drawBlockDecomposition(const BlockDecomposition &decomp, double nodeRadius, float lineWidth);
+// Its key.
+Legend blockLegend();
 
 // MERIDIAN Stage 10: the quadrilateral mesh the interval assignment and the
 // transfinite interpolation produced, drawn on S as edges only.
 //
-// A quad whose signed area is not positive is filled first, in red, before any
-// edge goes down. A folded element is not visible from its wireframe -- the
+// A quad that turns the wrong way at any of its corners is filled first, in red,
+// before any edge goes down. A folded element is not visible from its wireframe -- the
 // four edges of a bowtie look like the four edges of a quad -- and the whole
 // reason to look at this picture rather than read the report is to see where
 // the folds are, so they are given the one thing the rest of the mesh has not
@@ -506,6 +488,9 @@ void drawBlockDecomposition(const BlockDecomposition &decomp, double nodeRadius,
 // straddling element is a cell the interface runs through rather than along.
 void drawQuadMesh(const QuadMesh &qm, float lineWidth, float blockLineWidth,
                   bool materialFill = false);
+// Its key, and that of every drawQuadMesh() below. With more than one material
+// an edge is in the colour of the material it is in, and has no row.
+Legend quadMeshLegend(bool oneMaterial);
 
 // MERIDIAN Stage 11: the same picture of the merged mesh -- Stage 10's mesh of
 // the matrix with each excised inclusion filled back in from its O-grid
@@ -577,8 +562,8 @@ void drawPlanarDomain(const PlanarDomain &D, double radius);
 // has been spent.
 void drawReferenceField(const Mesh &m, const ReferenceField &F, double scale);
 void drawReferenceCones(const ReferenceField &F, double radius);
-// Its key, in the place the other legends take.
-void drawReferenceFieldLegend(int fbw, int fbh);
+// Its key, with the signs of cone it has.
+Legend referenceFieldLegend(const ReferenceField &F);
 
 // A carrier as the quad mesh it is -- edges in the colours drawQuadMesh gives
 // a mesh, a non-convex cell filled red -- and every vertex whose valence is
@@ -591,9 +576,10 @@ void drawCarrierDefects(const SquareCarrier &C, double radius);
 // Stages 4 and 5's cover, drawn as its BlockDecomposition
 // (BlockCover::blockDecomposition()) by drawBlockDecomposition above.
 
-// The key for drawPlanarDomain (corners) or drawSquareCarrier (defects), where
-// drawConeLegend puts the cones' key.
-void drawATLASLegend(int fbw, int fbh, bool corners);
+// The keys of drawPlanarDomain's and drawCarrierDefects' disks, for the indices
+// that occur.
+Legend cornerLegend(const PlanarDomain &D);
+Legend defectLegend(const SquareCarrier &C);
 
 // ATLAS's TFI mesh, and the same mesh after TMOP with the walls still taken
 // off its blocks: drawn by the one routine Stage 10, Stage 11 and Stage 12 use,
@@ -670,13 +656,8 @@ void drawLabelFill(const std::vector<Point> &V, const std::vector<Triangle> &T,
 // labels[t] for every triangle and the triangles' edge neighbours.
 std::vector<int> colourLabels(const Mesh &m, const std::vector<int> &labels);
 
-// The diverging ramp the latent is drawn on: a neutral grey at 0 and blue and
-// red at -1 and +1, stepped for each background (drawScalarField's, adapted
-// for the white one, is darker half-way than at its ends). Drawn raw.
-void tokenDivergingColor(double t, float &r, float &g, float &b);
-
 // A disk of radius `radius` at every point, coloured by values[i * stride +
-// channel]: on tokenDivergingColor at +-vmax when `diverging`, on
+// channel]: on divergingColor() at +-vmax when `diverging`, on
 // sequentialColor over [0, vmax] otherwise.
 void drawTokenDisks(const std::vector<Point> &P, const std::vector<float> &values, int stride,
                     int channel, bool diverging, double vmax, double radius);
@@ -684,13 +665,7 @@ void drawTokenDisks(const std::vector<Point> &P, const std::vector<float> &value
 // Points as round dots of `size` pixels.
 void drawPointSet(const std::vector<Point> &P, float size, float r, float g, float b);
 
-// The colour key of either ramp above, at the bottom of the window `x` pixels
-// from its left edge, labelled in fixed point.
-void drawRampLegend(int fbw, int fbh, double vmin, double vmax, const char *title,
-                    bool diverging, float x = 20.0f);
-
-// A thin bar along the bottom of the window filled to `fraction`, with a label
-// above its right end: how far an ODE solve has come in t.
-void drawProgressBar(int fbw, int fbh, double fraction, const char *label);
+// The key of either ramp, divergingColor()'s or sequentialColor()'s.
+Legend rampLegend(double vmin, double vmax, const std::string &title, bool diverging);
 
 } // namespace viewer

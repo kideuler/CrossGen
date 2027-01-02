@@ -954,13 +954,33 @@ if (BUILD_OPENGL_VIEWER)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTORCC ON)
 
+    # A mode of the viewer is one file in src/viewer/modes that registers itself
+    # (viewer/Mode.hxx): adding one is adding the file.
+    file(GLOB CROSSGEN_VIEWER_MODES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/viewer/modes/*.cxx)
     add_executable(Viewer
         src/viewer/ViewerMain.cxx
-        src/viewer/CrossGenWidget.cxx
+        src/viewer/MainWindow.cxx
+        src/viewer/SidePanel.cxx
+        src/viewer/Drawer.cxx
+        src/viewer/LogPanel.cxx
+        src/viewer/Results.cxx
+        src/viewer/WelcomePage.cxx
+        src/viewer/SettingsDialog.cxx
+        src/viewer/Theme.cxx
+        src/viewer/Canvas.cxx
+        src/viewer/Overlay.cxx
+        src/viewer/Session.cxx
+        src/viewer/Workspace.cxx
+        src/viewer/Log.hxx
+        src/viewer/Mode.cxx
+        src/viewer/MeshingMode.cxx
+        src/viewer/FieldStages.cxx
         src/viewer/Geometry.cxx
         src/viewer/Render.cxx
         src/viewer/Interaction.cxx
         src/viewer/Export.cxx
+        src/viewer/resources/viewer.qrc
+        ${CROSSGEN_VIEWER_MODES}
     )
     target_include_directories(Viewer PRIVATE src)
     target_link_libraries(Viewer PRIVATE
@@ -974,8 +994,21 @@ if (BUILD_OPENGL_VIEWER)
         Qt6::OpenGLWidgets
         Qt6::Svg
     )
-    target_compile_definitions(Viewer PRIVATE GL_SILENCE_DEPRECATION)
+    set(CROSSGEN_VIEWER_VERSION 0.1.0)
+    target_compile_definitions(Viewer PRIVATE
+        GL_SILENCE_DEPRECATION
+        CROSSGEN_VERSION="${CROSSGEN_VIEWER_VERSION}"
+        CROSSGEN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
     target_compile_features(Viewer PRIVATE cxx_std_17)
+    # On macOS an application, CrossGen.app, with its icon and its documents.
+    # build/Viewer still starts it, with the same arguments.
+    if (APPLE)
+        option(CROSSGEN_MACOS_BUNDLE "Build the viewer as an application, CrossGen.app" ON)
+        if (CROSSGEN_MACOS_BUNDLE)
+            include(cmake/MacOSBundle.cmake)
+            crossgen_macos_bundle(Viewer ${CROSSGEN_VIEWER_VERSION})
+        endif()
+    endif()
     message(STATUS "Building Qt6 OpenGL viewer")
 endif()
 add_executable(TopoDiag src/utils/TopoDiag.cxx)

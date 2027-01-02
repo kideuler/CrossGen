@@ -20,7 +20,7 @@ cross field computed by MBO threshold dynamics with one cross per *triangle*, so
 singularities land on mesh vertices. DualMBO drives the quad-layout pipeline of Shepherd, Gu
 and Hughes (2022). Around that core the repository has five complete layout methods that all
 return the same `BlockDecomposition` class, a learned selector that picks among them for each
-model, a Python module, and a Qt viewer.
+model, a Python module, and a Qt application.
 
 **Contents:** [Highlights](#highlights) ·
 [The layout methods](#the-layout-methods) · [How it works](#how-it-works) ·
@@ -272,7 +272,8 @@ cmake --build build -j8
 
 | CMake option | Default | |
 |---|---|---|
-| `BUILD_OPENGL_VIEWER` | OFF | Qt 6 `Viewer` |
+| `BUILD_OPENGL_VIEWER` | OFF | the application, Qt 6: `Viewer`, and on macOS `CrossGen.app` |
+| `CROSSGEN_MACOS_BUNDLE` | ON | macOS only: `OFF` builds `Viewer` as a plain program, without the `.app` |
 | `CROSSGEN_ENABLE_OPENMP` | ON | OpenMP in TMOP and Shape-DNA (finds Homebrew's libomp) |
 | `BUILD_MESHERS` | ON | `Mesh2D`, which turns `.step` into `.obj`, and `Mesh3Dto2Dfaces`, which does it for the planar faces of a 3D part |
 | `BUILD_PYTHON_MODULE` | ON | the `crossgen` extension in `build/python` |
@@ -342,12 +343,41 @@ were drawn from them with matplotlib, except the cross fields, which came straig
 `DualMBO` (the module does not expose the field). The module is built for the `python3` on
 `PATH`; pass `-DPython3_EXECUTABLE=...` to CMake to pick another interpreter.
 
-**Viewer.** `./build/Viewer <model.step>` opens a model from `data/geometry` and draws its
-curves. `c` asks for the mesh size h and meshes it, and `c` again meshes it at another h;
-`--h 0.02` meshes it on opening (the model is scaled to [-1, 1], and 0.02 is the corpus's h).
-Every method starts from that mesh. An `.obj` mesh opens too, as it is. The keys `1`–`9`, `0` and `-` pick
-a mode (polyvectors, ZIPLINE, SKELETON, TORSION, OASIS, UMBER, MERIDIAN, ATLAS, ORACLE, SQuadGen, BLOOM), `c`
-advances one stage, `s` exports the view as a vector PDF, and `h` hides the overlays.
+**The application.** `./build/Viewer` opens on a start page. Open a model from there, with
+File ▸ Open, by dropping it on the window, or from the command line:
+
+```sh
+./build/Viewer                                                                # the start page
+./build/Viewer data/geometry/multimat/basin.step                              # a model's curves
+./build/Viewer data/geometry/multimat/basin.step --h 0.02 --method TORSION    # meshed, a method chosen
+```
+
+A STEP model is drawn by its curves until it is meshed at a size h (the model is scaled to
+[-1, 1], and 0.02 is the corpus's h). An `.obj` is a triangle mesh already. Every method starts
+from that mesh: choose one in the side panel or by its key, `1`–`9`, `0` and `-`, and step through
+its stages. The stages are listed beside the picture, and any that has been reached can be
+looked at again.
+
+| Key | |
+|---|---|
+| `c`, `Shift+C` | the next stage, or all of them |
+| `x`, `r` | the stage before, or back to the model to choose again |
+| `e` | mesh the blocks at another size |
+| `s`, `Shift+S` | save the picture as a vector PDF, or as a PNG |
+| `h`, `b` | legends and rulers on or off, white or dark canvas |
+| `F1` | every other key |
+
+A figure has on it what the screen has, legends and rulers included; drag a legend to where it
+hides nothing. The File menu also writes the triangle mesh, the quad mesh (MFEM, OBJ, VTK), the
+blocks (STEP, BREP) and the results table, which has a row of block and element qualities for
+each run.
+
+On macOS the build makes `build/CrossGen.app` (`build/Viewer` starts it too, with the same
+arguments). It uses the libraries where they were built and installed; to get a copy for
+`/Applications` with all of them inside, build the `CrossGenApp` target, which leaves it in
+`build/app`.
+
+A new method is one new file in `src/viewer/modes`; `src/viewer/Mode.hxx` says what goes in it.
 
 **Tests.** Run `cd build && ctest -E Paper_`. Filter with `-R MERIDIAN`, `-R TORSION`,
 `-R ZIPLINE`, `-R ATLAS`, `-R Geom`, `-R ShapeDNA`, `-R Python` or `-R ORACLE`. The
@@ -375,7 +405,7 @@ over exact symmetries of each, and writes the training CSVs. Then
 | `src/crossfield`, `src/polyvector` | Baseline cross fields B1 (P1 MBO) and B2 (polyvectors) |
 | `src/quantization`, `src/SKELETON`, `src/OASIS`, `src/Parameterization` | Earlier approaches: quantised T-meshes, SKELETON (medial axis), spectral quadrangulation, seam cuts |
 | `src/python` | The `crossgen` CPython extension |
-| `src/viewer` | Qt 6 / OpenGL viewer |
+| `src/viewer` | The application: Qt 6 and OpenGL, each method a file in `modes` |
 | `src/utils` | Command-line drivers, plus `Mesh2D` and `Mesh3Dto2Dfaces` |
 | `src/triangle` | Shewchuk's Triangle, with a C++ wrapper |
 | `py` | Selector dataset builder and trainer |

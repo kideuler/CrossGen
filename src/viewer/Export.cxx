@@ -15,7 +15,6 @@ namespace {
 
 bool  g_light = true;   // white by default: figures are what this is for
 float g_scale = 1.0f;
-bool  g_axis  = true;
 
 // ── feedback capture state ───────────────────────────────────────────────────
 bool                 g_capturing = false;
@@ -85,9 +84,15 @@ struct Batch {
     float r{0}, g{0}, b{0}, a{1};
     float width{1};
     std::string d;
+    // The moves and lines in `d`, a closing one included. QSvgRenderer, which
+    // paints the capture into the PDF, takes a path of more than 32767 of them
+    // for a damaged file and leaves the whole of it out, so a long run is cut
+    // into several paths.
+    int points{0};
+    static constexpr int kMaxPoints = 30000;
 
     bool matches(Kind k, float rr, float gg, float bb, float aa, float w) const {
-        if (kind != k) return false;
+        if (kind != k || points >= kMaxPoints) return false;
         const auto same = [](float p, float q) { return std::fabs(p - q) < 1.0f / 512.0f; };
         if (!(same(r, rr) && same(g, gg) && same(b, bb) && same(a, aa))) return false;
         return k != Kind::Stroke || same(width, w);
@@ -128,6 +133,7 @@ void flush(std::string &out, Batch &batch, std::size_t &elements) {
     ++elements;
     batch.kind = Batch::Kind::None;
     batch.d.clear();
+    batch.points = 0;
 }
 
 } // namespace
@@ -152,8 +158,7 @@ void adaptForLight(float &r, float &g, float &b) {
         // A neutral: invert its lightness. The range is 0.10 to 0.88 rather
         // than 0 to 1, which keeps the white a wireframe is drawn in off pure
         // black -- softer in print, and no harder than it looked against the
-        // grey it was tuned for -- and turns the black the console panel is
-        // filled with into a light grey rather than a hole in the page.
+        // grey it was tuned for.
         const float v = 1.0f - 0.5f * (mx + mn);
         r = g = b = 0.10f + 0.78f * v;
         return;
@@ -198,10 +203,7 @@ void color4fRaw(float r, float g, float b, float a) { glColor4f(r, g, b, a); }
 
 void  setRenderScale(float s) { g_scale = (s > 0.0f) ? s : 1.0f; }
 float renderScale() { return g_scale; }
-float textScale() { return g_scale; }
 
-void setAxisVisible(bool on) { g_axis = on; }
-bool axisVisible() { return g_axis; }
 
 void lineWidth(float w) {
     const float want = w * g_scale;
@@ -336,6 +338,7 @@ CaptureResult buildVectorCapture(std::string &svg, int fbw, int fbh) {
             appendNum(batch.d, b.x);
             batch.d += ' ';
             appendNum(batch.d, b.y);
+            batch.points += 2;
             ++g_stats.lines;
             break;
         }
@@ -386,6 +389,7 @@ CaptureResult buildVectorCapture(std::string &svg, int fbw, int fbh) {
                 appendNum(batch.d, poly[i].y);
             }
             batch.d += 'Z';
+            batch.points += n + 1;
             ++g_stats.polygons;
             break;
         }

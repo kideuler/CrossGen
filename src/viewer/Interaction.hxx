@@ -10,9 +10,6 @@ void computeWorldBox(const ViewState &vs, double &worldW, double &worldH);
 // Apply the current ViewState to the OpenGL orthographic projection.
 void applyOrtho(const ViewState &view);
 
-// Recompute and apply ortho for given framebuffer size.
-void resizeAndApplyOrtho(ViewState &view, int fbw, int fbh);
-
 // Pan the view by a screen-pixel delta (right-drag style).
 void panView(ViewState &view, double dxPx, double dyPx);
 

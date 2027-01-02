@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>crossgen.svg</file>
+        <file>down.svg</file>
+        <file>up.svg</file>
+    </qresource>
+</RCC>
