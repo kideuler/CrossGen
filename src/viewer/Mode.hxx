@@ -64,6 +64,7 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -234,14 +235,17 @@ protected:
     void enter(int s) {
         setStage(s);
         if (s > furthest_) furthest_ = s;
-        entered_ = true;
+        remadeFrom_ = s;
     }
     // Back to a stage whose results are about to be made again, with everything
-    // after it gone, and what the stages from there on had refused with it.
-    void rewind(int s) {
+    // after it gone, and what the stages from there on had refused with it. That
+    // is the stage to look at; `from` is the first whose work is done again,
+    // where it is another: one before `s`, or the next if `s` keeps what it has.
+    void rewind(int s, int from = 0) {
         setStage(s);
-        furthest_ = s;
-        entered_ = rewound_ = true;
+        furthest_   = s;
+        remadeFrom_ = from ? from : s;
+        rewound_    = true;
         if (blockedAt_ >= s) unblock();
     }
     // A stage that has nothing to hand the one after it: in the log, on the
@@ -252,6 +256,10 @@ protected:
     // A dialog, from compute() or from a command: runs `dialog` on the GUI
     // thread and returns what it returned.
     bool ask(const std::function<bool()> &dialog) const;
+    // Work of an earlier stage that has to be finished first, like the rest of a
+    // field that was still stepping when 'c' was pressed. Its seconds are that
+    // stage's, and stay when the one that calls this is made again.
+    void catchUp(int s, const std::function<void()> &work);
     // A switch for the side panel. The two that several modes have:
     // showInterfaces_ on 'i' and showMaterialFill_ on 'm'.
     static Action toggle(int key, const std::string &label, bool &flag, const std::string &tip = {}) {
@@ -291,10 +299,14 @@ private:
     friend class Session;
     const ModeInfo *info_ = nullptr;   // set by Session before start()
     int furthest_ = 1;
-    // Since Session last cleared them: whether a stage is to be made, for the
-    // first time or again, and whether the mode went back to one for that.
-    bool entered_ = false, rewound_ = false;
-    mutable double asked_ = 0.0;       // seconds that ask() has waited for its answers
+    // Since Session last cleared them: the first stage that is to be made, for
+    // the first time or again, or 0; and whether the mode went back for that.
+    int  remadeFrom_ = 0;
+    bool rewound_ = false;
+    // The seconds of this compute() that are not its stage's: those ask() has
+    // waited for its answers, and catchUp()'s, by the stage they belong to.
+    mutable double elsewhere_ = 0.0;
+    std::map<int, double> caughtUp_;
     std::string blocked_;
     int blockedAt_ = 1;
 };
@@ -311,6 +323,8 @@ public:
 protected:
     void enter(Phase p) { Base::enter(static_cast<int>(p)); }
     void rewind(Phase p) { Base::rewind(static_cast<int>(p)); }
+    void rewind(Phase p, Phase from) { Base::rewind(static_cast<int>(p), static_cast<int>(from)); }
+    void catchUp(Phase p, const std::function<void()> &work) { Base::catchUp(static_cast<int>(p), work); }
     Phase phase_ = static_cast<Phase>(1);
 };
 

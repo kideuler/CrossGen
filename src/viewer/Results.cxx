@@ -138,15 +138,15 @@ bool best(const std::vector<Result> &all, const Result &r, const Column &c) {
     return beats && !beaten;
 }
 
-// With its folder in front of a model's name where another model has the same:
-// the corpus has a geom002 in singlemat and one in multimat.
+// As folder and file where another model has the same name: the corpus has a
+// geom002 in singlemat and one in multimat, and each as a STEP and as an OBJ.
 std::vector<Result> toldApart(std::vector<Result> all) {
     std::vector<std::string> names;
     for (const Result &r : all) {
         const bool shared = std::any_of(all.begin(), all.end(),
                                         [&r](const Result &o) { return o.model == r.model && o.path != r.path; });
-        const std::string folder = QFileInfo(QString::fromStdString(r.path)).dir().dirName().toStdString();
-        names.push_back(shared ? folder + "/" + r.model : r.model);
+        const QFileInfo file(QString::fromStdString(r.path));
+        names.push_back(shared ? (file.dir().dirName() + QLatin1Char('/') + file.fileName()).toStdString() : r.model);
     }
     for (size_t i = 0; i < all.size(); ++i) all[i].model = names[i];
     return all;

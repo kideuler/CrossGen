@@ -76,7 +76,7 @@ const Legend::Row kConvex{0.2f, 0.2f, 0.95f, "convex corner", Legend::Mark::Disk
 const Legend::Row kReflex{0.95f, 0.2f, 0.2f, "reflex corner", Legend::Mark::Disk};
 const Legend::Row kHigherOrder{0.95f, 0.85f, 0.1f, "corner of higher order", Legend::Mark::Disk};
 const Legend::Row kInside{0.1f, 0.9f, 0.2f, "singularity left inside", Legend::Mark::Disk};
-const Legend::Row kNoBlock{0.45f, 0.45f, 0.5f, "no block there", Legend::Mark::Line};
+const Legend::Row kNoBlock = uncoveredRow("no block there");
 
 // A corner by the quarter turns the boundary makes there.
 const Legend::Row &cornerRow(int quarters) {
@@ -187,6 +187,7 @@ private:
     std::optional<BlockDecomposition> decomp_;
     BlockLayout::DecompositionReport  report_;
     double                            modelArea_ = 0.0;
+    std::vector<int>                  uncovered_;     // triangles of the model with no block on them
 
     // The crosses as the solve was started on them, for looking at that stage
     // again after the stepping. Only u_k is filled in: it is all that is drawn.
@@ -212,9 +213,11 @@ void UMBERMode::solveFrame() {
     // one TestUMBER runs, and not by the pipelines'.
     if (!field_.converged()) {
         const Stopwatch watch;
-        field_.field().runMBO();
-        field_.field().computeSingularities();
-        field_.setConverged();
+        catchUp(Phase::Stepping, [this] {
+            field_.field().runMBO();
+            field_.field().computeSingularities();
+            field_.setConverged();
+        });
         std::ostringstream oss;
         oss << "[UMBER] finished the DualMBO solve first, error " << std::scientific << std::setprecision(3)
             << field_.field().error << ", " << watch.text();
@@ -411,7 +414,11 @@ void UMBERMode::readBlocks() {
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(1) << "[Decomposition] covering "
             << 100.0 * coverage() << "% of the model";
-        if (!covered()) oss << " -- what is outlined in grey and not in blue is the rest, and it gets no elements";
+        if (!covered()) {
+            uncovered_ = trianglesWithoutBlock(*mesh_, *decomp_);
+            oss << (uncovered_.empty() ? " -- the rest is slivers thinner than a triangle, and they get no elements"
+                                       : " -- what is shaded is the rest, and it gets no elements");
+        }
         console_.log(oss.str());
     }
     // A block that straddles an interface is an element no analysis code can
@@ -473,12 +480,14 @@ void UMBERMode::draw() {
             return;
         case Phase::Decomposition:
             drawMesh(*mesh_);
+            drawUncovered(*mesh_, uncovered_, kNoBlock);
             drawCuts(2.0f);
             // An input rather than a result, so the question this answers is
             // whether the blue sides still run along these curves.
             if (showInterfaces_ && network()) drawInterfaceNetwork(*network(), 0.4 * avgEdge_, 3.0f);
-            drawBoundaryEdges(*mesh_, kNoBlock.r, kNoBlock.g, kNoBlock.b);
-            drawQuadLayoutArcs(layout_->getLayout(), 2.0f, kNoBlock.r, kNoBlock.g, kNoBlock.b);
+            // In grey, and under the blocks: what stays grey is the side of none.
+            drawBoundaryEdges(*mesh_, 0.45f, 0.45f, 0.5f);
+            drawQuadLayoutArcs(layout_->getLayout(), 2.0f, 0.45f, 0.45f, 0.5f);
             // view_.zoom is 1 at fit and shrinks as the view zooms in, so scaling
             // the radius by it keeps the markers the same size on screen instead
             // of swallowing a block once you zoom in on one.
@@ -486,6 +495,7 @@ void UMBERMode::draw() {
             return;
         case Phase::Mesh:
         case Phase::Smoothed:
+            drawUncovered(*mesh_, uncovered_, kNoBlock);
             drawMeshStages(showMaterialFill_ && report_.materials > 1);
             return;
     }
@@ -565,11 +575,12 @@ std::vector<Legend> UMBERMode::legends() const {
             break;
         case Phase::Decomposition:
             keys.push_back(blockLegend());
-            if (!covered()) keys.back().rows.push_back(kNoBlock);
+            if (!uncovered_.empty()) keys.back().rows.push_back(kNoBlock);
             if (showInterfaces_ && network()) keys.push_back(interfaceLegend(*network()));
             break;
         default:
             keys = BlockMode::legends();
+            if (shown() >= Phase::Mesh && !uncovered_.empty()) key("not meshed", {kNoBlock});
             break;
     }
     // drawFlippedPolysquareTriangles()'s, which a valid map has none of.

@@ -123,6 +123,12 @@ void drawMedialTMesh(const MedialAxisTMesh &tm, double cornerRadius);
 // every crossing of two grid lines is a vertex of the final decomposition.
 void drawQuantizedLayout(const QuadLayoutQuant &lq, double vertexRadius = 0.0);
 
+// The part of the model that has no block, for a decomposition that leaves some
+// of it out: its row in a key, under the method's own name for it, and the
+// triangles of the model that make it up, shaded in the colour of that row.
+Legend::Row uncoveredRow(const std::string &label);
+void drawUncovered(const Mesh &m, const std::vector<int> &triangles, const Legend::Row &key);
+
 // Draw only the boundary edges of a mesh.
 void drawBoundaryEdges(const Mesh &m, float r = 0.7f, float g = 0.7f, float b = 0.7f);
 

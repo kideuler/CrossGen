@@ -82,7 +82,7 @@ const Legend::Row kGrowing{0.95f, 0.1f, 0.1f, "still growing", Legend::Mark::Lin
 const Legend::Row kEnded{0.1f, 0.9f, 0.2f, "ended", Legend::Mark::Line};
 const Legend::Row kHanging{0.95f, 0.1f, 0.1f, "T-junction left hanging", Legend::Mark::Disk};
 const Legend::Row kTJunction{0.95f, 0.1f, 0.1f, "T-junction on a side", Legend::Mark::Disk};
-const Legend::Row kUncovered{1.0f, 0.55f, 0.5f, "component that is not a block", Legend::Mark::Fill};
+const Legend::Row kUncovered = uncoveredRow("component that is not a block");
 // drawQuantizedLayout()'s.
 const Legend::Row kGridVertex{0.98f, 0.85f, 0.1f, "vertex of the grid", Legend::Mark::Disk};
 
@@ -139,21 +139,6 @@ std::vector<Point> outlineOf(const QuadLayout &layout, const QuadLayout::Face &f
         outline.insert(outline.end(), pts.begin(), pts.end() - 1);
     }
     return outline;
-}
-
-// By the winding number, since the outline of a component that is not a disk
-// can touch itself.
-bool encloses(const std::vector<Point> &outline, const Point &c) {
-    int wind = 0;
-    for (size_t i = 0; i < outline.size(); ++i) {
-        const Point &a = outline[i], &b = outline[(i + 1) % outline.size()];
-        if (a[1] <= c[1]) {
-            if (b[1] > c[1] && cross2(b - a, c - a) > 0.0) ++wind;
-        } else if (b[1] <= c[1] && cross2(b - a, c - a) < 0.0) {
-            --wind;
-        }
-    }
-    return wind != 0;
 }
 
 // The T-junctions of a simplified layout that its quantization did not resolve.
@@ -329,14 +314,15 @@ void ZIPLINEMode::computeBlocks() {
     if (phase_ >= Phase::Blocks && !blocksTried_) buildBlocks();
 }
 
-// Stage 1b, and Stage 2's ports. The field is finished first
-// (ZIPLINE::startTrace()): a 'c' pressed during its iteration would otherwise
+// Stage 1b, and Stage 2's ports. The field is finished first, as
+// ZIPLINE::startTrace() would: a 'c' pressed during its iteration would otherwise
 // have a field traced that is still moving. The log says so when that is what
 // happened.
 void ZIPLINEMode::startTrace() {
     unblock();
     const int stepsBefore = zipline_->getStatus().fieldSteps;
     const bool finishing = !zipline_->fieldFinished();
+    if (finishing) catchUp(Phase::Stepping, [this] { zipline_->finishField(); });
     const Stopwatch watch;
     zipline_->startTrace();
     const std::string took = watch.text();
@@ -699,19 +685,9 @@ void ZIPLINEMode::drawField() const {
 void ZIPLINEMode::drawBlocksAndMesh() const {
     const LayoutBlocks &blocks = zipline_->getBlocks();
     const QuadLayout &sl = zipline_->getSimplifiedLayout();
-    const auto fillUncovered = [&] {
-        if (uncovered_.empty()) return;
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        color4f(kUncovered.r, kUncovered.g, kUncovered.b, 0.35f);
-        glBegin(GL_TRIANGLES);
-        for (const int t : uncovered_)
-            for (const int v : mesh_->triangles[t]) glVertex2d(mesh_->vertices[v][0], mesh_->vertices[v][1]);
-        glEnd();
-    };
 
     if (meshShown()) {
-        fillUncovered();
+        drawUncovered(*mesh_, uncovered_, kUncovered);
         color3f(0.55f, 0.55f, 0.6f);
         lineWidth(2.5f);
         for (size_t f = 0; f < sl.getFaces().size(); ++f) {
@@ -727,7 +703,7 @@ void ZIPLINEMode::drawBlocksAndMesh() const {
         // and the blocks and the uncovered fill are what the picture is for.
         drawMeshOverlay(*mesh_, 0.7f, 0.7f, 0.72f, 0.35f, 1.0f);
         drawBoundaryEdges(*mesh_);
-        fillUncovered();
+        drawUncovered(*mesh_, uncovered_, kUncovered);
         drawQuadLayoutArcs(sl, 2.0f, 0.55f, 0.55f, 0.6f);
         drawBlockDecomposition(blocks.decomposition(), 0.12 * avgEdge_ * view_.zoom, 4.0f);
     }

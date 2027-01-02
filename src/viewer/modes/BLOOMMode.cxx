@@ -112,7 +112,7 @@ public:
                            [this] {
                                if (!askRun()) return;
                                wantRun_ = true;
-                               rewind(std::min(phase_, settings_.allQuad ? Phase::Split : Phase::Paired));
+                               rewind(std::min(phase_, settings_.allQuad ? Phase::Split : Phase::Paired), Phase::Nodes);
                            }});
         if (phase_ <= Phase::Stepping && network()) all.push_back(interfaceToggle());
         if (phase_ >= Phase::Paired && multiMaterial_) all.push_back(materialToggle());
@@ -310,11 +310,14 @@ private:
         o.packing.k      = settings_.exclusion;
         o.tmop.maxSweeps = 0;   // runTMOP()'s, from its dialog
         o.sizes.assign(mesh_->vertices.size(), meshSettings_.target);
-        const Stopwatch watch;
+        Stopwatch watch;
         try {
             // 'c' during the stepping animation: a field still moving is not the
             // one TestBLOOM meshes with.
-            if (!zipline_->fieldFinished()) zipline_->finishField();
+            if (!zipline_->fieldFinished()) {
+                catchUp(Phase::Stepping, [this] { zipline_->finishField(); });
+                watch = {};
+            }
             auto b = std::make_unique<BLOOM>(mesh_, o);
             b->run(zipline_->getField().u_k);
             const bloom::Triangulation &T = b->getTriangulation();

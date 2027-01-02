@@ -88,8 +88,17 @@ bool Mode::ask(const std::function<bool()> &dialog) const {
     bool answer = false;
     const Stopwatch open;
     ws_.onGuiThread([&] { answer = dialog(); });
-    asked_ += open.ms() / 1000.0;
+    elsewhere_ += open.ms() / 1000.0;
     return answer;
+}
+
+void Mode::catchUp(int s, const std::function<void()> &work) {
+    const Stopwatch watch;
+    const double before = elsewhere_;
+    work();
+    const double took = watch.ms() / 1000.0 - (elsewhere_ - before);
+    caughtUp_[s] += took;
+    elsewhere_ += took;
 }
 
 Action Mode::interfaceToggle() const {

@@ -285,8 +285,13 @@ private:
             // under a degree; several degrees means the two are pulling against
             // each other.
             std::ostringstream oss;
-            oss << std::fixed << std::setprecision(2) << "[OASIS] orientation gamma=" << s.orientationWeight
-                << ", misalignment " << oasis_->orientationError() << " deg (0 = aligned, 45 = worst)";
+            if (oasis_->getOrientationMatrix().rows() == 0) {
+                oss << "[OASIS] orientation off: no vertex is far enough from the boundary to be guided; a smaller "
+                       "boundary clearance or a lambda further from zero leaves some";
+            } else {
+                oss << std::fixed << std::setprecision(2) << "[OASIS] orientation gamma=" << s.orientationWeight
+                    << ", misalignment " << oasis_->orientationError() << " deg (0 = aligned, 45 = worst)";
+            }
             console_.log(oss.str());
         }
         if (s.vibration) {

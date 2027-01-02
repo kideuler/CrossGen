@@ -59,7 +59,7 @@ const Legend::Row kSharpCorner{0.95f, 0.2f, 0.2f, "sharp convex corner, below 13
 const Legend::Row kConcaveCorner{0.95f, 0.5f, 0.1f, "concave, above 180°", Legend::Mark::Disk};
 const Legend::Row kRadius{0.35f, 0.55f, 0.95f, "bijective", Legend::Mark::Line};
 const Legend::Row kPolarRadius{0.9f, 0.25f, 0.9f, "polar section, at an axis endpoint", Legend::Mark::Line};
-const Legend::Row kUncovered{1.0f, 0.55f, 0.5f, "patch that is not a block"};
+const Legend::Row kUncovered = uncoveredRow("patch that is not a block");
 // drawMedialAxis()'s own, for a circumcentre that is not on the axis at all.
 const Legend::Row kOutside{0.95f, 0.1f, 0.1f, "vertex outside the model", Legend::Mark::Disk};
 
@@ -514,7 +514,7 @@ private:
     void fillUncovered() const {
         if (!uncovered()) return;
         const BaseComplex &bc = skeleton_.getBlocks();
-        color4f(kUncovered.r, kUncovered.g, kUncovered.b, 0.35f);
+        color4f(kUncovered.r, kUncovered.g, kUncovered.b, kUncovered.alpha);
         glBegin(GL_TRIANGLES);
         for (size_t q = 0; q < bc.quads().size(); ++q) {
             if (bc.quadInBlock()[q]) continue;

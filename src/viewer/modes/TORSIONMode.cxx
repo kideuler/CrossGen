@@ -465,7 +465,7 @@ LayoutEnergy::Options TORSIONMode::layoutOptions() const {
 void TORSIONMode::layOutRegions() {
     unblock();
     // On the finished field, for the reason Stage 1 reads its cones off one.
-    if (!field_.converged()) field_.finish(console_);
+    if (!field_.converged()) catchUp(Phase::Stepping, [this] { field_.finish(console_); });
 
     const TORSION::Options defaults;
     const Stopwatch watch;

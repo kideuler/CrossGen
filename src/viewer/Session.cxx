@@ -136,11 +136,14 @@ void Session::drain() {
 }
 
 void Session::aside(std::function<void()> work, std::function<void()> done) {
-    whenIdle([this, work = std::move(work), done = std::move(done)] {
+    // Behind everything else, also when the `done` of the last one asks for it:
+    // what somebody wants to see does not wait for a page of thumbnails.
+    waiting_.push_back([this, work = std::move(work), done = std::move(done)] {
         run(QString(), work, [done](const QString &) { done(); });
         aside_ = true;
         longTimer_.stop();
     });
+    drain();
 }
 
 // ── the model ────────────────────────────────────────────────────────────────
@@ -421,7 +424,8 @@ void Session::command(const std::function<void()> &f, bool makes) {
     const int before = mode_->stage();
     const ViewState left = ws_.uvView;
     cameras_[before] = {left, uvHome_};
-    mode_->entered_ = mode_->rewound_ = false;
+    mode_->remadeFrom_ = 0;
+    mode_->rewound_    = false;
     call(f);
 
     const int now = mode_->stage();
@@ -430,8 +434,9 @@ void Session::command(const std::function<void()> &f, bool makes) {
     // with it, and where they had been looked at from.
     cameras_.erase(cameras_.upper_bound(mode_->furthest()), cameras_.end());
     seconds_.erase(seconds_.upper_bound(mode_->furthest()), seconds_.end());
-    // A stage that is made again is timed again.
-    if (mode_->entered_) seconds_.erase(now);
+    // What is made again is timed again.
+    if (const int from = mode_->remadeFrom_; from && from <= now)
+        seconds_.erase(seconds_.lower_bound(from), seconds_.upper_bound(now));
     // Back to where the row began or before it: another seed, another
     // connectivity, and so a row of its own beside the last.
     if (mode_->rewound_ && mode_->furthest() <= rowFrom_) row_ = -1;
@@ -470,10 +475,12 @@ void Session::compute(bool step, bool makes) {
     computing_ = true;
     run(QString::fromStdString(mode_->stageName(mode_->stage())),
         [this, made, makes] {
-            // Less what its dialogs were open for, which is nobody's computing.
+            // Less what its dialogs were open for, which is nobody's computing,
+            // and what it did for an earlier stage.
             const Stopwatch watch;
-            mode_->asked_ = 0.0;
-            const auto spent = [&] { return std::max(0.0, watch.ms() / 1000.0 - mode_->asked_); };
+            mode_->elsewhere_ = 0.0;
+            mode_->caughtUp_.clear();
+            const auto spent = [&] { return std::max(0.0, watch.ms() / 1000.0 - mode_->elsewhere_); };
             try {
                 mode_->compute();
             } catch (...) {
@@ -496,6 +503,7 @@ void Session::compute(bool step, bool makes) {
             const int s = mode_->stage();
             const std::optional<double> own = mode_->ownSeconds();
             seconds_[s] = own ? *own : seconds_[s] + made->seconds;
+            for (const auto &[stage, seconds] : mode_->caughtUp_) seconds_[stage] += seconds;
             if (made->result) record(std::move(*made->result));
             if (!error.isEmpty()) mode_->block(mode_->stageName(s) + " failed", error.toStdString());
             if (uvRefitted_) uvHome_ = ws_.uvView;

@@ -24,6 +24,7 @@ struct Legend {
         float r = 0.0f, g = 0.0f, b = 0.0f;
         std::string label;
         Mark mark = Mark::Fill;
+        float alpha = 1.0f;      // of a fill that is a shading over the picture
     };
 
     // Rows for what the picture has, rather than for all it could have had: a

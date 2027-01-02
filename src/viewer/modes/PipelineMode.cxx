@@ -141,7 +141,7 @@ void PipelineMode::dropAfterField() {
     unblock();
     ran_ = std::min(ran_, Phase::Stepping);
     const int here = stage();
-    rewind(Phase::Stepping);
+    rewind(Phase::Stepping, Phase::Cones);
     setStage(here);
 }
 
@@ -166,7 +166,7 @@ void PipelineMode::makeCones() {
     // reading a field still in motion.
     if (!field_.converged()) {
         const Stopwatch watch;
-        field_.finish(console_);
+        catchUp(Phase::Stepping, [this] { field_.finish(console_); });
         std::ostringstream oss;
         oss << "[MERIDIAN] finished the DualMBO solve first, error " << std::scientific << std::setprecision(3)
             << field_.field().error << ", " << watch.text();
@@ -1415,8 +1415,8 @@ std::string PipelineMode::nextLabel() const {
 std::vector<Action> PipelineMode::actions() {
     std::vector<Action> all = MeshingMode::actions();
     // Which pairs of cones are meant to be joined is a judgement about the model that
-    // only trying a number settles.
-    if (phase_ >= Phase::Patches && connectivityAsked_)
+    // only trying a number settles. Also where the layout has failed on the numbers.
+    if (connectivityAsked_ && (phase_ >= Phase::Patches || !blocked().empty()))
         all.push_back({Qt::Key_N, "Cone Connectivity…",
                        "Stages 5 to 7 again at other settings: which cones are to be joined, and how\n"
                        "hard the separatrices that missed one are pulled to it. The patches are built\n"
@@ -1424,7 +1424,7 @@ std::vector<Action> PipelineMode::actions() {
                        [this] {
                            if (!askConnectivity()) return;
                            reconnect_ = true;
-                           rewind(Phase::Patches);
+                           rewind(std::min(phase_, Phase::Patches), Phase::Layout);
                        }});
     if (phase_ == Phase::Layout && haveRightHalf() && haveLayoutMap())
         all.push_back(toggle(Qt::Key_P, std::string("Show ") + startMap(), showPsi0_,

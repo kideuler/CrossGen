@@ -194,7 +194,7 @@ MainWindow::MainWindow() : ws_(session_.workspace()) {
     welcome_->setExamples(exampleModels());
     fillRecent();
 
-    connect(side_, &SidePanel::meshRequested, this, &MainWindow::askMeshSize);
+    connect(side_, &SidePanel::meshRequested, mesh_, &QAction::trigger);
     connect(side_, &SidePanel::methodRequested, this, &MainWindow::chooseMethod);
     connect(welcome_, &WelcomePage::openRequested, this, &MainWindow::openDialog);
     connect(welcome_, &WelcomePage::fileRequested, this, [this](const QString &file) { openFile(file); });

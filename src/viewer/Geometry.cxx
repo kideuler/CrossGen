@@ -57,6 +57,52 @@ double averageTriangleEdgeLength(const Mesh &m) {
     return sum / static_cast<double>(m.triangles.size());
 }
 
+bool encloses(const std::vector<Point> &outline, const Point &c) {
+    int wind = 0;
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const Point &a = outline[i], &b = outline[(i + 1) % outline.size()];
+        if (a[1] <= c[1]) {
+            if (b[1] > c[1] && cross2(b - a, c - a) > 0.0) ++wind;
+        } else if (b[1] <= c[1] && cross2(b - a, c - a) < 0.0) {
+            --wind;
+        }
+    }
+    return wind != 0;
+}
+
+std::vector<int> trianglesWithoutBlock(const Mesh &m, const BlockDecomposition &decomp) {
+    std::vector<Point> centroids;
+    centroids.reserve(m.triangles.size());
+    for (const Triangle &t : m.triangles) centroids.push_back(triangleCentroid(m, t));
+
+    std::vector<char> covered(centroids.size(), 0);
+    for (const BlockDecomposition::Block &b : decomp.blocks) {
+        std::vector<Point> outline;
+        for (int s = 0; s < 4; ++s) {
+            std::vector<Point> side = decomp.edges[b.edges[s]].points;
+            if (side.empty()) continue;
+            if (b.flip[s]) std::reverse(side.begin(), side.end());
+            outline.insert(outline.end(), side.begin(), side.end() - 1);
+        }
+        if (outline.size() < 3) continue;
+        Point lo = outline[0], hi = outline[0];
+        for (const Point &p : outline)
+            for (int k = 0; k < 2; ++k) {
+                lo[k] = std::min(lo[k], p[k]);
+                hi[k] = std::max(hi[k], p[k]);
+            }
+        for (size_t t = 0; t < centroids.size(); ++t) {
+            const Point &c = centroids[t];
+            if (covered[t] || c[0] < lo[0] || c[0] > hi[0] || c[1] < lo[1] || c[1] > hi[1]) continue;
+            covered[t] = encloses(outline, c);
+        }
+    }
+    std::vector<int> without;
+    for (size_t t = 0; t < covered.size(); ++t)
+        if (!covered[t]) without.push_back(static_cast<int>(t));
+    return without;
+}
+
 std::vector<DomainCurve> domainCurves(const geom::PlanarDomain &domain) {
     std::vector<DomainCurve> curves;
     std::vector<geom::Edge> edges;   // edges[i] is what curves[i] samples

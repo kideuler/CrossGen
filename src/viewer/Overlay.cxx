@@ -151,7 +151,8 @@ void paintLegend(QPainter &p, const QRectF &box, const Legend &l, const Ink &k) 
         y += kRampH + 17.0;
     }
     for (const Legend::Row &r : l.rows) {
-        const QColor c = colour(r.r, r.g, r.b, l.adapts);
+        QColor c = colour(r.r, r.g, r.b, l.adapts);
+        c.setAlphaF(r.alpha);
         const QPointF mid(x + 0.5 * kSwatch, y + 0.5 * kRow - 1.0);
         switch (r.mark) {
         case Legend::Mark::Line:

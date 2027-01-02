@@ -822,6 +822,18 @@ void drawScalarField(const Mesh &m, const Eigen::VectorXd &f, double vmax) {
     glEnd();
 }
 
+// A grey, which no material is and no folded element: both are filled over it.
+Legend::Row uncoveredRow(const std::string &label) { return {0.55f, 0.55f, 0.6f, label, Legend::Mark::Fill, 0.45f}; }
+
+void drawUncovered(const Mesh &m, const std::vector<int> &triangles, const Legend::Row &key) {
+    if (triangles.empty()) return;
+    viewer::color4f(key.r, key.g, key.b, key.alpha);
+    glBegin(GL_TRIANGLES);
+    for (const int t : triangles)
+        for (const int v : m.triangles[t]) glVertex2d(m.vertices[v][0], m.vertices[v][1]);
+    glEnd();
+}
+
 void drawBoundaryEdges(const Mesh &m, float r, float g, float b) {
     viewer::color3f(r, g, b);
     viewer::lineWidth(2.0f);
