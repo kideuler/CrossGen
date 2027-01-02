@@ -15,6 +15,8 @@
 #include "ATLAS/PlanarDomain.hxx"
 #include "ATLAS/ReferenceField.hxx"
 #include "ATLAS/SquareCarrier.hxx"
+#include "BLOOM/BoundaryNodes.hxx"
+#include "BLOOM/FrontalPacking.hxx"
 #include "MERIDIAN/Arrangement.hxx"
 #include "MERIDIAN/DiskTemplate.hxx"
 #include "MERIDIAN/ConeCut.hxx"
@@ -609,6 +611,32 @@ void drawQuadMesh(const BlockQuadMesh &bm, float lineWidth, float blockLineWidth
                   bool materialFill = false);
 void drawQuadMesh(const mesh::QuadMesh &sm, const BlockQuadMesh &bm, float lineWidth,
                   float blockLineWidth, bool materialFill = false);
+
+// ── BLOOM (mode '-') ─────────────────────────────────────────────────────────
+//
+// What its phases draw that is on no blocks: the nodes the walls are cut at,
+// the points as the front puts them down, and elements without block walls.
+
+// The polygons dS and the interfaces are cut into, and their nodes: `seeds`,
+// the ones the packing starts from, in blue, and under them in grey the nodes of
+// `all` -- the same boundary in the quad-dominant mode, with a node between
+// every two seeds in the all-quad one. The ends of curves, which are the
+// model's corners and the junctions of its interfaces, in orange: those stay
+// where they are through the smoothing.
+void drawBoundaryNodes(const bloom::BoundaryNodes &all, const bloom::BoundaryNodes &seeds);
+
+// The first `shown` nodes of a packing, each joined to the one that proposed
+// it. Coloured by layer on sequentialColor, strongest at the walls, so that the
+// fronts read as contours and the seams where two of them met as the lines
+// across which the layers stop matching.
+void drawPackedPoints(const std::vector<bloom::FrontalPacking::Node> &nodes, size_t shown, int layers);
+
+// Quads and triangles drawn as drawQuadMesh draws a mesh, by the same routine,
+// with no block walls; the triangles are filled orange. `materials` has one per
+// element, the quads first.
+void drawElements(const std::vector<Point> &V, const std::vector<std::array<int, 4>> &quads,
+                  const std::vector<Triangle> &triangles, const std::vector<int> &materials,
+                  float lineWidth, bool materialFill = false);
 
 // ── SQuadGen (mode 0) ────────────────────────────────────────────────────────
 //

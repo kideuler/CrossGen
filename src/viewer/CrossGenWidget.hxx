@@ -6,6 +6,7 @@
 #include <QString>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -61,6 +62,7 @@
 #include "TORSION/FieldIntegration.hxx"
 #include "TORSION/TutteEmbedding.hxx"
 #include "TORSION/MaterialLayout.hxx"
+#include "BLOOM/BLOOM.hxx"
 #include "ORACLE/ORACLE.hxx"
 #include "SQUADGEN/SQUADGEN.hxx"
 
@@ -78,6 +80,7 @@ enum class Mode {
     ATLAS       = 8,
     ORACLE      = 9,
     SQUADGEN    = 10,   // key '0'
+    BLOOM       = 11,   // key '-', the one after '0'
 };
 
 enum class Phase {
@@ -455,6 +458,40 @@ enum class SQUADGENPhase {
     Blocks    = 6,
     Mesh      = 7,
     Smoothed  = 8,
+};
+
+// BLOOM (mode '-', src/BLOOM/BLOOM.hxx): quad meshing by frontal parallelogram
+// packing. The one method here that makes no blocks: it puts the vertices of the
+// mesh down directly, so its phases are the steps of that and not Blocks and
+// Mesh. CrossField and Stepping are mode 2's first two, on the same ZIPLINE
+// object, since that is the field BLOOM runs on; the rest are the BLOOM class's
+// stages, run together -- all but the last take milliseconds -- on the way into
+// Nodes, where its dialog asks for the size, and looked at one a phase:
+//
+//   Nodes          Step 2: the nodes dS and the interfaces are cut at, the
+//                  packing's seeds blue, the ends of curves orange
+//   Packing        Step 3: the points in the order the front put them down,
+//                  joined to the ones that proposed them, drawn as it grows
+//   Triangulation  Step 4: their constrained Delaunay triangulation
+//   Paired         Step 5: its triangles paired into quads, those left over
+//                  filled orange. Where the quad-dominant mode ends
+//   Split          Step 7, quads only: every element cut into quads, back at h.
+//                  Nodes with three quads orange, with five or more blue
+//   Smoothed       mesh::TMOP, on the dialog every mode shares ('c' re-opens
+//                  it), at BLOOM's own settings unless they are changed there
+//
+// 'e' re-opens the size dialog from Nodes on and runs them all again, and the
+// size is the target edge length every mesh dialog shares.
+enum class BLOOMPhase {
+    MeshOnly      = 1,
+    CrossField    = 2,
+    Stepping      = 3,
+    Nodes         = 4,
+    Packing       = 5,
+    Triangulation = 6,
+    Paired        = 7,
+    Split         = 8,
+    Smoothed      = 9,
 };
 
 // OASIS is a one-shot solve driven by a parameter dialog rather than a
@@ -859,6 +896,14 @@ private:
     // Frame points of the tokens in the model's units, for drawing.
     std::vector<Point> squadgenModelPoints(const std::vector<Point> &framePoints) const;
 
+    // BLOOM (mode '-'): its dialog, its stages up to the smoothing at what that
+    // was left at, what the phase just entered has to say, and everything its
+    // phases from Nodes on draw.
+    bool promptBLOOM();
+    void runBLOOM();
+    void logBLOOMPhase();
+    void renderBLOOM();
+
     // The mesh Stage 12 smooths: ATLAS's TFI mesh in ATLAS mode, Stage 11's
     // merged mesh where there is one, Stage 10's otherwise. mesh::QuadMesh
     // takes all three the same way.
@@ -876,6 +921,10 @@ private:
     // the guards that drive the DualMBO solve ask about the stage rather than the
     // mode.
     bool dualMBOStageWantsField() const;
+    // The same for the P1 MBO solve, which ZIPLINE and BLOOM start with.
+    bool mboStageWantsField() const;
+    bool mboStageIsStepping() const;
+    void drawMBOSingularities() const;
     bool dualMBOStageIsStepping() const;
 
     // Whether the current mode is one of the two quadrilateral-layout
@@ -897,8 +946,8 @@ private:
     // skip. Empty until ziplineQuant_ exists.
     std::vector<int> hangingTJunctions() const;
     // The interface network the current mode honours, or null: ZIPLINE's own
-    // in mode 2 (Stage 0b with closed loops unsplit), interfaces_ in every
-    // other mode.
+    // in mode 2 and BLOOM's (Stage 0b with closed loops unsplit), interfaces_
+    // in every other mode.
     const Interfaces *interfaceNetwork() const;
 
     // ZIPLINE's last three phases: the blocks, the mesh on them, and its dialog.
@@ -1230,6 +1279,23 @@ private:
     };
     SquadgenSettings squadgenSettings_;
 
+    // BLOOM's stages up to the split, on zipline_'s field: null until its
+    // dialog has been answered, and after a run that failed. smoothMesh_ is its
+    // last stage, as it is every mode's.
+    std::unique_ptr<BLOOM> bloom_;
+    std::optional<Mesh>    bloomTriangles_;              // Step 4, with its materials
+    std::vector<int>       bloomThree_, bloomFive_;      // irregular nodes of the split mesh, off dS
+    bool                   bloomMultiMaterial_ = false;
+    // The Packing phase's animation: when it started, and how many nodes of the
+    // packing are out.
+    std::chrono::steady_clock::time_point bloomGrowthStart_;
+    size_t                 bloomShown_ = 0;
+    // Its dialog's, surviving a reset. The size is meshSettings_.target. Quads
+    // only to begin with, and not BLOOM::Options' quad-dominant: what every
+    // other mode ends with is a mesh of quads, and only that one is smoothed.
+    bool                   bloomAllQuad_ = true;
+    double                 bloomExclusion_ = BLOOM::Options().packing.k;
+
     // Guiding field for the OASIS orientation term. Held by shared_ptr because
     // OASIS keeps a reference to it for as long as it lives; separate from
     // ZIPLINE's field (zipline_), which follows its own state machine.
@@ -1246,6 +1312,7 @@ private:
     ATLASPhase     atlasPhase_ = ATLASPhase::MeshOnly;
     ORACLEPhase    oraclePhase_ = ORACLEPhase::MeshOnly;
     SQUADGENPhase  squadgenPhase_ = SQUADGENPhase::MeshOnly;
+    BLOOMPhase     bloomPhase_ = BLOOMPhase::MeshOnly;
 
     // OASIS parameters and derived display range.
     double oasisLambda_  = 0.0;   // set by the dialog on first use
@@ -1511,6 +1578,9 @@ private:
     // And SQuadGen's: BlockQuadMesh's grid on QUARRY's blocks, which quarry.py
     // smooths with ZIPLINE's settings.
     TMOPSettings squadgenTmopSettings_ = [] { TMOPSettings t; t.corners = true; return t; }();
+    // And BLOOM's, whose mesh is on no blocks. These are its own settings too
+    // (BLOOM::Options::tmop), so the dialog left alone gives TestBLOOM's mesh.
+    TMOPSettings bloomTmopSettings_ = [] { TMOPSettings t; t.corners = true; return t; }();
     // The copy above that the current mode's TMOP dialog and solve both use.
     TMOPSettings &tmopSettingsForMode();
 

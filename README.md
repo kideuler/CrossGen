@@ -345,8 +345,8 @@ were drawn from them with matplotlib, except the cross fields, which came straig
 **Viewer.** `./build/Viewer <model.step>` opens a model from `data/geometry` and draws its
 curves. `c` asks for the mesh size h and meshes it, and `c` again meshes it at another h;
 `--h 0.02` meshes it on opening (the model is scaled to [-1, 1], and 0.02 is the corpus's h).
-Every method starts from that mesh. An `.obj` mesh opens too, as it is. The keys `1`–`9` pick a mode
-(polyvectors, ZIPLINE, SKELETON, TORSION, OASIS, UMBER, MERIDIAN, ATLAS, ORACLE), `c`
+Every method starts from that mesh. An `.obj` mesh opens too, as it is. The keys `1`–`9`, `0` and `-` pick
+a mode (polyvectors, ZIPLINE, SKELETON, TORSION, OASIS, UMBER, MERIDIAN, ATLAS, ORACLE, SQuadGen, BLOOM), `c`
 advances one stage, `s` exports the view as a vector PDF, and `h` hides the overlays.
 
 **Tests.** Run `cd build && ctest -E Paper_`. Filter with `-R MERIDIAN`, `-R TORSION`,

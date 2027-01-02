@@ -3106,6 +3106,70 @@ void drawPointSet(const std::vector<Point> &P, float size, float r, float g, flo
     viewer::pointSize(1.0f);
 }
 
+void drawBoundaryNodes(const bloom::BoundaryNodes &all, const bloom::BoundaryNodes &seeds) {
+    viewer::color3f(0.55f, 0.55f, 0.6f);
+    viewer::lineWidth(2.0f);
+    std::vector<Point> nodes, starts, corners;
+    for (const bloom::BoundaryNodes::Curve &c : all.curves()) {
+        glBegin(c.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
+        for (const int v : c.nodes) glVertex2d(all.nodes()[v].p[0], all.nodes()[v].p[1]);
+        glEnd();
+        if (c.closed) continue;
+        corners.push_back(all.nodes()[c.nodes.front()].p);
+        corners.push_back(all.nodes()[c.nodes.back()].p);
+    }
+    viewer::lineWidth(1.0f);
+    for (const bloom::BoundaryNodes::Node &n : all.nodes()) nodes.push_back(n.p);
+    for (const bloom::BoundaryNodes::Node &n : seeds.nodes()) starts.push_back(n.p);
+    drawPointSet(nodes, 4.0f, 0.55f, 0.55f, 0.6f);
+    drawPointSet(starts, 6.0f, 0.2f, 0.45f, 0.95f);
+    drawPointSet(corners, 9.0f, 0.95f, 0.45f, 0.15f);
+}
+
+void drawPackedPoints(const std::vector<bloom::FrontalPacking::Node> &nodes, size_t shown, int layers) {
+    shown = std::min(shown, nodes.size());
+    viewer::color3f(0.55f, 0.55f, 0.6f);
+    glBegin(GL_LINES);
+    for (size_t v = 0; v < shown; ++v) {
+        if (nodes[v].parent < 0) continue;
+        const Point &p = nodes[nodes[v].parent].p;
+        glVertex2d(p[0], p[1]);
+        glVertex2d(nodes[v].p[0], nodes[v].p[1]);
+    }
+    glEnd();
+
+    glEnable(GL_POINT_SMOOTH);
+    viewer::pointSize(5.0f);
+    glBegin(GL_POINTS);
+    for (size_t v = 0; v < shown; ++v) {
+        float r, g, b;
+        sequentialColor(1.0 - 0.65 * nodes[v].layer / std::max(1, layers), r, g, b);
+        glColor3f(r, g, b);
+        glVertex2d(nodes[v].p[0], nodes[v].p[1]);
+    }
+    glEnd();
+    viewer::pointSize(1.0f);
+}
+
+void drawElements(const std::vector<Point> &V, const std::vector<std::array<int, 4>> &quads,
+                  const std::vector<Triangle> &triangles, const std::vector<int> &materials,
+                  float lineWidth, bool materialFill) {
+    if (!triangles.empty()) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        viewer::color4f(0.95f, 0.45f, 0.15f, 0.55f);
+        glBegin(GL_TRIANGLES);
+        for (const Triangle &t : triangles)
+            for (const int v : t) glVertex2d(V[v][0], V[v][1]);
+        glEnd();
+    }
+    // A triangle is a quad with its last corner twice: the same area, and an
+    // edge of no length, which the routine leaves out.
+    std::vector<std::array<int, 4>> Q = quads;
+    for (const Triangle &t : triangles) Q.push_back({t[0], t[1], t[2], t[2]});
+    drawQuadMeshArrays(V, Q, materials, {}, lineWidth, 0.0f, materialFill);
+}
+
 void drawRampLegend(int fbw, int fbh, double vmin, double vmax, const char *title, bool diverging, float x) {
     const float barW = 220.0f * renderScale();
     const float barH = 18.0f * renderScale();

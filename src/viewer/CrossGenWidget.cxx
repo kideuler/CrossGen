@@ -160,6 +160,21 @@ SQUADGENPhase nextSQUADGENPhase(SQUADGENPhase p) {
     return SQUADGENPhase::Smoothed;
 }
 
+BLOOMPhase nextBLOOMPhase(BLOOMPhase p) {
+    switch (p) {
+        case BLOOMPhase::MeshOnly:      return BLOOMPhase::CrossField;
+        case BLOOMPhase::CrossField:    return BLOOMPhase::Stepping;
+        case BLOOMPhase::Stepping:      return BLOOMPhase::Nodes;
+        case BLOOMPhase::Nodes:         return BLOOMPhase::Packing;
+        case BLOOMPhase::Packing:       return BLOOMPhase::Triangulation;
+        case BLOOMPhase::Triangulation: return BLOOMPhase::Paired;
+        case BLOOMPhase::Paired:        return BLOOMPhase::Split;
+        case BLOOMPhase::Split:         return BLOOMPhase::Smoothed;
+        case BLOOMPhase::Smoothed:      return BLOOMPhase::Smoothed;
+    }
+    return BLOOMPhase::Smoothed;
+}
+
 SKELETONPhase nextSKELETONPhase(SKELETONPhase p) {
     switch (p) {
         case SKELETONPhase::MeshOnly:      return SKELETONPhase::Triangulation;
@@ -306,6 +321,21 @@ const char *squadgenPhaseName(SQUADGENPhase p) {
     return "?";
 }
 
+const char *bloomPhaseName(BLOOMPhase p) {
+    switch (p) {
+        case BLOOMPhase::MeshOnly:      return "1) mesh";
+        case BLOOMPhase::CrossField:    return "2) MBO crossfield";
+        case BLOOMPhase::Stepping:      return "3) MBO stepping";
+        case BLOOMPhase::Nodes:         return "4) boundary nodes (Step 2)";
+        case BLOOMPhase::Packing:       return "5) frontal packing (Step 3)";
+        case BLOOMPhase::Triangulation: return "6) Delaunay triangulation (Step 4)";
+        case BLOOMPhase::Paired:        return "7) triangles paired into quads (Step 5)";
+        case BLOOMPhase::Split:         return "8) split into quads (Step 7)";
+        case BLOOMPhase::Smoothed:      return "9) TMOP smoothing";
+    }
+    return "?";
+}
+
 const char *skeletonPhaseName(SKELETONPhase p) {
     switch (p) {
         case SKELETONPhase::MeshOnly:      return "1) mesh";
@@ -342,6 +372,7 @@ const char *modeName(Mode m) {
         case Mode::ATLAS:      return "ATLAS";
         case Mode::ORACLE:     return "ORACLE";
         case Mode::SQUADGEN:   return "SQuadGen";
+        case Mode::BLOOM:      return "BLOOM";
     }
     return "?";
 }
@@ -350,7 +381,8 @@ const char *modeName(Mode m) {
 // mode does not mean chasing three copies of it.
 const char *kModeMenu =
     "press '1' for PolyVector, '2' for ZIPLINE, '3' for SKELETON, '4' for TORSION, "
-    "'5' for OASIS, '6' for UMBER, '7' for MERIDIAN, '8' for ATLAS, '9' for ORACLE, '0' for SQuadGen";
+    "'5' for OASIS, '6' for UMBER, '7' for MERIDIAN, '8' for ATLAS, '9' for ORACLE, '0' for SQuadGen, "
+    "'-' for BLOOM";
 
 } // anonymous namespace
 
@@ -564,8 +596,7 @@ void CrossGenWidget::drawScene() {
     }
 
     // Choose render path
-    bool isMBOStepping = (mode_ == Mode::ZIPLINE &&
-                          ziplinePhase_ == ZIPLINEPhase::Stepping &&
+    bool isMBOStepping = (mboStageIsStepping() &&
                           mboSteppingStarted_ &&
                           ziplineField() && !zipline_->fieldFinished());
 
@@ -602,8 +633,9 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
 
     // Choosing a method before there is a mesh asks for the h first, and goes on
     // to the method with the mesh; cancelling leaves the method unchosen.
-    if (!mesh_ && event->key() >= Qt::Key_0 && event->key() <= Qt::Key_9 && !promptDomainMesh())
-        return;
+    const bool choosesMode =
+        (event->key() >= Qt::Key_0 && event->key() <= Qt::Key_9) || event->key() == Qt::Key_Minus;
+    if (!mesh_ && choosesMode && !promptDomainMesh()) return;
 
     switch (event->key()) {
     case Qt::Key_Q:
@@ -728,6 +760,16 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
                 squadgenPhase_ = SQUADGENPhase::Mesh;
             }
         }
+        // BLOOM has no mesh apart from its stages: another size is all of them
+        // again, looked at from the same phase where the new run has it.
+        if (mode_ == Mode::BLOOM && bloomPhase_ >= BLOOMPhase::Nodes && promptBLOOM()) {
+            runBLOOM();
+            if (!bloom_)
+                bloomPhase_ = BLOOMPhase::Nodes;
+            else
+                bloomPhase_ = std::min(bloomPhase_, bloom_->hasSplit() ? BLOOMPhase::Split : BLOOMPhase::Paired);
+            logBLOOMPhase();
+        }
         break;
 
     case Qt::Key_I:
@@ -735,7 +777,9 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
         // either pipeline, which is what makes it useful and also what makes a
         // key to hide it necessary: at the mesh phase it lies on top of the
         // elements it is there to be compared against.
-        if ((inPipeline() || mode_ == Mode::UMBER || mode_ == Mode::ZIPLINE) && interfaceNetwork() &&
+        if ((inPipeline() || mode_ == Mode::UMBER || mode_ == Mode::ZIPLINE ||
+             (mode_ == Mode::BLOOM && bloomPhase_ <= BLOOMPhase::Stepping)) &&
+            interfaceNetwork() &&
             interfaceNetwork()->multiMaterial()) {
             showInterfaces_ = !showInterfaces_;
             console_.log(showInterfaces_ ? "[Interfaces] network shown"
@@ -751,6 +795,7 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
         if ((inPipeline() && interfaces_.has_value() && interfaces_->multiMaterial()) ||
             (mode_ == Mode::ATLAS && atlasMultiMaterial_) ||
             (mode_ == Mode::ORACLE && oracleMultiMaterial_) ||
+            (mode_ == Mode::BLOOM && bloomMultiMaterial_ && bloomPhase_ >= BLOOMPhase::Paired) ||
             (mode_ == Mode::UMBER && umberDecompReport_.materials > 1) ||
             (mode_ == Mode::ZIPLINE && ziplineBlocks() &&
              ziplineBlocks()->getReport().materials > 1)) {
@@ -761,6 +806,9 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
             else if (mode_ == Mode::ORACLE)
                 console_.log(showMaterialFill_ ? "[ORACLE] elements filled by material"
                                                : "[ORACLE] material fill off");
+            else if (mode_ == Mode::BLOOM)
+                console_.log(showMaterialFill_ ? "[BLOOM] elements filled by material"
+                                               : "[BLOOM] material fill off");
             else if (mode_ == Mode::UMBER)
                 console_.log(showMaterialFill_ ? "[UMBER] elements filled by material"
                                                : "[UMBER] material fill off");
@@ -1077,6 +1125,19 @@ void CrossGenWidget::keyPressEvent(QKeyEvent *event) {
         }
         break;
 
+    case Qt::Key_Minus:
+        // The key after '0', the digits being taken. No Stage 0c: an inclusion
+        // is a region like any other to BLOOM, with a front on either side.
+        if (mode_ == Mode::Unselected && phase_ == Phase::MeshOnly) {
+            mode_ = Mode::BLOOM;
+            bloomMultiMaterial_ = false;
+            for (size_t t = 1; t < mesh_->triangleMatId.size() && !bloomMultiMaterial_; ++t)
+                bloomMultiMaterial_ = mesh_->triangleMatId[t] != mesh_->triangleMatId[0];
+            std::cerr << "[Viewer] Selected mode: " << modeName(mode_) << " (press 'c' to advance)\n";
+            console_.log("Selected mode: BLOOM (frontal parallelogram packing: quads without blocks)");
+        }
+        break;
+
     default:
         QOpenGLWidget::keyPressEvent(event);
         break;
@@ -1202,6 +1263,12 @@ void CrossGenWidget::doReset() {
     squadgenChartColour_.clear();
     squadgenChartFailed_.clear();
     squadgenShowPredicted_ = squadgenShowDCDF_ = squadgenShowCDFUnder_ = false;
+    bloom_.reset();
+    bloomTriangles_.reset();
+    bloomThree_.clear();
+    bloomFive_.clear();
+    bloomMultiMaterial_ = false;
+    bloomShown_ = 0;
     // Stage 0c replaced the mesh every later stage was written on, so the reset
     // has to put the loaded one back before anything is built on it again.
     if (inputMesh_) mesh_ = inputMesh_;
@@ -1249,6 +1316,7 @@ void CrossGenWidget::doReset() {
     atlasPhase_ = ATLASPhase::MeshOnly;
     oraclePhase_ = ORACLEPhase::MeshOnly;
     squadgenPhase_ = SQUADGENPhase::MeshOnly;
+    bloomPhase_ = BLOOMPhase::MeshOnly;
     // oasisLambda_ deliberately survives a reset so it can be reused as the
     // dialog's default on the next run.
 
@@ -4500,6 +4568,7 @@ CrossGenWidget::TMOPSettings &CrossGenWidget::tmopSettingsForMode() {
     if (mode_ == Mode::ZIPLINE) return ziplineTmopSettings_;
     if (mode_ == Mode::SKELETON) return skeletonTmopSettings_;
     if (mode_ == Mode::SQUADGEN) return squadgenTmopSettings_;
+    if (mode_ == Mode::BLOOM) return bloomTmopSettings_;
     if (mode_ == Mode::ORACLE && oracle_ && oracle_->hasChoice()) {
         switch (oracle_->getChoice().method()) {
             case oracle::Method::ATLAS:    return atlasTmopSettings_;
@@ -4526,6 +4595,7 @@ bool CrossGenWidget::promptTMOP() {
                                                                                : "Stage 12 — TMOP smoothing")));
     if (mode_ == Mode::SKELETON) dlg.setWindowTitle(QString::fromUtf8("SKELETON — TMOP smoothing"));
     if (mode_ == Mode::SQUADGEN) dlg.setWindowTitle(QString::fromUtf8("SQuadGen — TMOP smoothing"));
+    if (mode_ == Mode::BLOOM) dlg.setWindowTitle(QString::fromUtf8("BLOOM — TMOP smoothing"));
     if (mode_ == Mode::ORACLE && oracle_ && oracle_->hasChoice())
         dlg.setWindowTitle(QString::fromUtf8("ORACLE (%1) — TMOP smoothing")
                                .arg(QString::fromUtf8(oracle_->getChoice().name())));
@@ -4617,6 +4687,16 @@ bool CrossGenWidget::promptTMOP() {
         "(180 - this) degrees is a corner and is fixed; anything straighter slides.\n"
         "Generous on purpose: a node on a discretised circle turns by 360/nSeg,\n"
         "and none of those may be mistaken for corners.");
+
+    // Two rows that say nothing in BLOOM mode. Its corners are the ends of the
+    // curves it cut dS and the interfaces into, whatever the polygon turns by
+    // elsewhere (BLOOM::smootherInput); and its pairing leaves no element flat
+    // along a wall for a pillow to repair, while the nodes one would add have no
+    // size in the target below.
+    if (mode_ == Mode::BLOOM) {
+        pillowBox->setEnabled(false);
+        cornerBox->setEnabled(false);
+    }
 
     auto *curveBox = new QComboBox(&dlg);
     curveBox->addItem("the interpolant of its smooth run", mesh::QuadMesh::Options::CurveSpline);
@@ -4746,7 +4826,10 @@ bool CrossGenWidget::promptTMOP() {
     form->addRow(untangleBox);
     form->addRow("threads", threadBox);
     form->addRow("this mesh", derived);
-    form->addRow(new QLabel(blockMode ? "Always run on the TFI mesh, never on the last\n"
+    form->addRow(new QLabel(mode_ == Mode::BLOOM
+                                ? "Always run on the split mesh, never on the last\n"
+                                  "smoothed one, so a second setting is a fresh attempt."
+                                : blockMode ? "Always run on the TFI mesh, never on the last\n"
                                     "smoothed one, so a second setting is a fresh attempt."
                                   : "Always run on the Stage 10 mesh, never on the last\n"
                                     "smoothed one, so a second setting is a fresh attempt.", &dlg));
@@ -4782,15 +4865,17 @@ void CrossGenWidget::runTMOP() {
     // method it kept.
     const bool blockMesh = (mode_ == Mode::UMBER) || (mode_ == Mode::ZIPLINE) ||
                            (mode_ == Mode::SKELETON) || (mode_ == Mode::ORACLE) ||
-                           (mode_ == Mode::SQUADGEN);
+                           (mode_ == Mode::SQUADGEN) || (mode_ == Mode::BLOOM);
     TMOPSettings &ts = tmopSettingsForMode();
     // The pipelines number this Stage 12 after their Stage 10; ATLAS's stages
     // stop at 6, UMBER's at its decomposition and ZIPLINE's at Sec. 4, so
     // there it is named for what it smooths.
+    const bool bloom = (mode_ == Mode::BLOOM);
     const std::string stage = (atlas || blockMesh) ? "TMOP" : "Stage 12";
     if (!haveFinishedMesh()) {
         blockPipeline(stage + " not run",
-                      (atlas || blockMesh) ? "there is no TFI mesh to smooth"
+                      bloom ? "there is no split mesh to smooth"
+                      : (atlas || blockMesh) ? "there is no TFI mesh to smooth"
                                        : "Stage 10 produced no mesh to smooth");
         return;
     }
@@ -4853,6 +4938,14 @@ void CrossGenWidget::runTMOP() {
     topt.maxSweeps  = ts.sweeps;
     topt.untangle   = ts.untangle;
     topt.threads    = ts.threads;
+    // BLOOM's own stage 8, which the dialog left as it opens is then exactly:
+    // no test on the energy, and where the sizes vary each quad's own for a
+    // target in place of the mean edge.
+    if (bloom) {
+        topt.energyTolerance = BLOOM::Options().tmop.energyTolerance;
+        if (topt.target == mesh::TMOP::TargetUniformSquare && ts.targetSize <= 0.0)
+            bloom_->smootherTarget(topt, *smoothMesh_);
+    }
 
     // Nothing below the solve is allowed to take the window down with it: a
     // stage that refuses says so on the overlay and leaves the phase before it
@@ -4937,7 +5030,10 @@ void CrossGenWidget::runTMOP() {
         console_.log(oss.str());
         std::cerr << "[Viewer] " << oss.str() << "\n";
     }
-    console_.log((atlas || blockMesh)
+    console_.log(bloom
+                     ? "[TMOP] nodes with three quads orange, with five or more blue. Press 'c' to "
+                       "smooth the split mesh again at other settings"
+                 : (atlas || blockMesh)
                      ? "[TMOP] the same picture as the TFI mesh, with the nodes where the solve "
                        "left them. Press 'c' to smooth the TFI mesh again at other settings"
                      : "[TMOP] the same picture as Stage 10, with the nodes where the solve "
@@ -4954,6 +5050,7 @@ bool CrossGenWidget::haveFinishedMesh() const {
     if (mode_ == Mode::SKELETON) return skeletonMesh();
     if (mode_ == Mode::ORACLE) return oracleMesh_ != nullptr;
     if (mode_ == Mode::SQUADGEN) return squadgenMesh_.has_value();
+    if (mode_ == Mode::BLOOM) return bloom_ && bloom_->hasSplit();
     return quadMesh_.has_value();
 }
 
@@ -4965,6 +5062,7 @@ mesh::QuadMesh CrossGenWidget::finishedMesh(const mesh::QuadMesh::Options &o) co
     // Stage 11's merged mesh where there is one, and ZIPLINE's open sides held.
     if (mode_ == Mode::ORACLE) return oracleMesh_->quadMesh(o);
     if (mode_ == Mode::SQUADGEN) return mesh::QuadMesh::from(*squadgenMesh_, o);
+    if (mode_ == Mode::BLOOM) return bloom_->smootherInput(o);
     return diskFill_.has_value() ? mesh::QuadMesh::from(*diskFill_, o)
                                  : mesh::QuadMesh::from(*quadMesh_, o);
 }
@@ -6566,6 +6664,230 @@ void CrossGenWidget::rerunMERIDIANConnectivity() {
     runMERIDIANSeparatrices();
 }
 
+// ── BLOOM ─────────────────────────────────────────────────────────────────────
+//
+// src/BLOOM with its own defaults, up to the smoothing, on the field mode 2's
+// first two phases make -- the one BLOOM::run() solves for itself. The smoothing
+// is runTMOP()'s, as it is for every mode.
+
+bool CrossGenWidget::promptBLOOM() {
+    if (!mesh_) return false;
+    double area = 0.0;
+    for (const Triangle &t : mesh_->triangles) {
+        const Point a = mesh_->vertices[t[1]] - mesh_->vertices[t[0]], b = mesh_->vertices[t[2]] - mesh_->vertices[t[0]];
+        area += 0.5 * std::fabs(a[0] * b[1] - a[1] * b[0]);
+    }
+    const double diagonal = std::hypot(bounds_.maxx - bounds_.minx, bounds_.maxy - bounds_.miny);
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QString::fromUtf8("BLOOM — quads by frontal packing"));
+
+    auto *targetBox = new QDoubleSpinBox(&dlg);
+    targetBox->setRange(0.001, 10.0);
+    targetBox->setDecimals(4);
+    targetBox->setSingleStep(0.01);
+    targetBox->setValue(meshSettings_.target);
+    targetBox->setToolTip(
+        "Target length of a mesh edge, in the units of the model: the number the\n"
+        "other modes' mesh dialogs take, and shared with them. Where a curve bends\n"
+        "too fast for it, or two walls are too close, the size comes down by itself\n"
+        "and grows back away from there.");
+
+    auto *quadBox = new QCheckBox("quads only", &dlg);
+    quadBox->setChecked(bloomAllQuad_);
+    quadBox->setToolTip(
+        "On, the points are packed and paired at twice the edge length and every\n"
+        "element is then split into quads, which TMOP smooths. Off, they are packed\n"
+        "at the edge length itself and the triangles no pair was found for stay in\n"
+        "the mesh, which is where that mode ends.");
+
+    auto *exclusionBox = new QDoubleSpinBox(&dlg);
+    exclusionBox->setRange(0.50, 0.70);
+    exclusionBox->setDecimals(2);
+    exclusionBox->setSingleStep(0.01);
+    exclusionBox->setValue(bloomExclusion_);
+    exclusionBox->setToolTip(
+        "How near another point may be, in edge lengths, in the norm whose ball is\n"
+        "a square along the cross. It decides how the fronts close up on each other.\n"
+        "Much below 0.6 the seams fill with short edges.");
+
+    auto *derived = new QLabel(&dlg);
+    derived->setTextFormat(Qt::PlainText);
+    auto updateDerived = [=]() {
+        const double h = targetBox->value();
+        std::ostringstream oss;
+        oss << "about " << std::llround(area / (h * h)) << " quads\n"
+            << std::fixed << std::setprecision(2) << "h = " << 100.0 * h / diagonal << "% of the diagonal\n"
+            << std::setprecision(4) << "points packed at " << (quadBox->isChecked() ? 2.0 * h : h);
+        derived->setText(QString::fromStdString(oss.str()));
+    };
+    QObject::connect(targetBox, &QDoubleSpinBox::valueChanged, &dlg, updateDerived);
+    QObject::connect(quadBox, &QCheckBox::toggled, &dlg, updateDerived);
+    updateDerived();
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    buttons->button(QDialogButtonBox::Ok)->setText("Mesh");
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    auto *form = new QFormLayout(&dlg);
+    form->addRow("target edge length", targetBox);
+    form->addRow(quadBox);
+    form->addRow("exclusion factor k", exclusionBox);
+    form->addRow("implied mesh", derived);
+    form->addRow(buttons);
+
+    if (dlg.exec() != QDialog::Accepted) return false;
+    meshSettings_.target = targetBox->value();
+    bloomAllQuad_        = quadBox->isChecked();
+    bloomExclusion_      = exclusionBox->value();
+    return true;
+}
+
+void CrossGenWidget::runBLOOM() {
+    bloom_.reset();
+    bloomTriangles_.reset();
+    bloomThree_.clear();
+    bloomFive_.clear();
+    smoothMesh_.reset();
+    tmopAttempted_ = false;
+    pipelineBlocked_.clear();
+    bloomGrowthStart_ = std::chrono::steady_clock::now();
+
+    BLOOM::Options o;
+    o.allQuad        = bloomAllQuad_;
+    o.packing.k      = bloomExclusion_;
+    o.tmop.maxSweeps = 0;   // runTMOP()'s, from its dialog
+    o.sizes.assign(mesh_->vertices.size(), meshSettings_.target);
+    const auto t0 = Clock::now();
+    try {
+        // 'c' during the stepping animation: a field still moving is not the one
+        // TestBLOOM meshes with.
+        if (!zipline_->fieldFinished()) zipline_->finishField();
+        auto b = std::make_unique<BLOOM>(mesh_, o);
+        b->run(zipline_->getField().u_k);
+        const bloom::Triangulation &T = b->getTriangulation();
+        bloomTriangles_.emplace(T.points(), T.triangles(), b->materialsOf(T.regions()));
+        bloom_ = std::move(b);
+    } catch (const std::exception &e) {
+        bloomTriangles_.reset();
+        blockPipeline("BLOOM failed", e.what());
+        return;
+    }
+    console_.log("[BLOOM] Steps 2 to " + std::string(bloomAllQuad_ ? "7" : "5") + " at h = " +
+                 std::to_string(meshSettings_.target) + ": " +
+                 formatMs(std::chrono::duration<double, std::milli>(Clock::now() - t0).count()));
+    if (!bloom_->hasSplit()) return;
+
+    const bloom::Split &S = bloom_->getSplit();
+    std::vector<int> valence(S.vertices().size(), 0);
+    for (const auto &q : S.quads())
+        for (const int v : q) ++valence[v];
+    const auto &walls = bloom_->getBoundary().nodes();
+    for (size_t v = 0; v < valence.size(); ++v) {
+        if (v < walls.size() && walls[v].onBoundary) continue;
+        if (valence[v] < 4) bloomThree_.push_back(static_cast<int>(v));
+        if (valence[v] > 4) bloomFive_.push_back(static_cast<int>(v));
+    }
+}
+
+void CrossGenWidget::logBLOOMPhase() {
+    if (!bloom_) return;
+    std::ostringstream oss;
+    oss << "[BLOOM] ";
+    switch (bloomPhase_) {
+        case BLOOMPhase::Nodes: {
+            const bloom::BoundaryNodes &B = bloom_->getBoundary();
+            oss << "Step 2: " << B.curves().size() << " curve(s) of dS and the interfaces cut at " << B.nodes().size()
+                << " node(s)";
+            if (bloomAllQuad_) oss << ", every other one of them a seed (blue)";
+            const auto &sizes = bloom_->getSizes();
+            const double least = *std::min_element(sizes.begin(), sizes.end());
+            if (least < (1.0 - 1e-9) * meshSettings_.target)
+                oss << "; the size brought down to " << std::setprecision(3) << least << " where walls are close";
+            break;
+        }
+        case BLOOMPhase::Packing: {
+            const bloom::FrontalPacking::Report &r = bloom_->getPacking().report();
+            oss << "Step 3: " << r.interior << " point(s) in " << r.layers << " layer(s) from " << r.boundary
+                << " seed(s), each joined to the one that proposed it";
+            break;
+        }
+        case BLOOMPhase::Triangulation: {
+            const bloom::Triangulation &T = bloom_->getTriangulation();
+            oss << "Step 4: " << T.triangles().size() << " triangle(s) in " << T.report().regions << " region(s)";
+            if (T.report().outside > 0) oss << ", " << T.report().outside << " point(s) outside the chords left out";
+            break;
+        }
+        case BLOOMPhase::Paired: {
+            const bloom::Recombination &R = bloom_->getRecombination();
+            oss << "Step 5: " << R.quads().size() << " quad(s) and " << R.triangles().size()
+                << " triangle(s) (orange), by " << (R.report().optimal ? "a matching proved cheapest" : "matching");
+            break;
+        }
+        case BLOOMPhase::Split:
+            oss << "Step 7: " << bloom_->getSplit().quads().size() << " quad(s); off dS, " << bloomThree_.size()
+                << " node(s) with three (orange) and " << bloomFive_.size() << " with five or more (blue)";
+            break;
+        default: return;
+    }
+    console_.log(oss.str());
+}
+
+void CrossGenWidget::renderBLOOM() {
+    if (bloomPhase_ <= BLOOMPhase::Stepping || !bloom_) {
+        viewer::drawMesh(*mesh_);
+        if (showInterfaces_ && interfaceNetwork())
+            viewer::drawInterfaceNetwork(*interfaceNetwork(), 0.3 * avgEdge_, 3.0f);
+        if (bloomPhase_ >= BLOOMPhase::CrossField && ziplineField()) {
+            if (zipline_->getStatus().fieldSteps > 0)
+                viewer::drawVertexCrossFieldUK(*mesh_, *ziplineField(), scale_);
+            else
+                viewer::drawVertexCrossField(*mesh_, *ziplineField(), scale_);
+            drawMBOSingularities();
+        }
+        return;
+    }
+
+    const bool fill = showMaterialFill_ && bloomMultiMaterial_;
+    auto irregular = [&](const std::vector<Point> &V) {
+        std::vector<Point> three, five;
+        for (const int v : bloomThree_) three.push_back(V[v]);
+        for (const int v : bloomFive_) five.push_back(V[v]);
+        viewer::drawPointSet(three, 7.0f, 0.95f, 0.45f, 0.15f);
+        viewer::drawPointSet(five, 7.0f, 0.2f, 0.45f, 0.95f);
+    };
+    switch (bloomPhase_) {
+        case BLOOMPhase::Nodes:
+            viewer::drawMeshOverlay(*mesh_, 0.7f, 0.7f, 0.72f, 0.35f, 1.0f);
+            viewer::drawBoundaryNodes(bloom_->getBoundary(), bloom_->getSeeds());
+            break;
+        case BLOOMPhase::Packing:
+            viewer::drawBoundaryNodes(bloom_->getSeeds(), bloom_->getSeeds());
+            viewer::drawPackedPoints(bloom_->getPacking().nodes(), bloomShown_, bloom_->getPacking().report().layers);
+            break;
+        case BLOOMPhase::Triangulation:
+            viewer::drawMesh(*bloomTriangles_);
+            break;
+        case BLOOMPhase::Paired: {
+            const bloom::Recombination &R = bloom_->getRecombination();
+            viewer::drawElements(bloom_->getTriangulation().points(), R.quads(), R.triangles(),
+                                 bloom_->materialsOf(R.regions()), 1.0f, fill);
+            break;
+        }
+        default:
+            if (bloomPhase_ == BLOOMPhase::Smoothed && smoothMesh_.has_value()) {
+                viewer::drawQuadMesh(*smoothMesh_, nullptr, nullptr, 1.0f, 0.0f, fill);
+                irregular(smoothMesh_->vertices);
+            } else {
+                const bloom::Split &S = bloom_->getSplit();
+                viewer::drawElements(S.vertices(), S.quads(), {}, bloom_->materialsOf(S.regions()), 1.0f, fill);
+                irregular(S.vertices());
+            }
+            break;
+    }
+}
+
 // ── phase advancement ────────────────────────────────────────────────────────
 
 void CrossGenWidget::advancePhase() {
@@ -6782,6 +7104,33 @@ void CrossGenWidget::advancePhase() {
             tmopAttempted_ = true;
             if (promptTMOP()) runTMOP();
         }
+    } else if (mode_ == Mode::BLOOM) {
+        // Every stage after the field at once, on the way into Nodes. The dialog
+        // comes before the phase and not after it, so that cancelling stays at
+        // the field; and it is what 'c' asks again after a run that failed.
+        if (bloomPhase_ >= BLOOMPhase::Stepping && !bloom_) {
+            if (!promptBLOOM()) return;
+            bloomPhase_ = BLOOMPhase::Nodes;
+            std::cerr << "[Viewer] BLOOM Phase " << bloomPhaseName(bloomPhase_) << "\n";
+            runBLOOM();
+            logBLOOMPhase();
+            return;
+        }
+        if (bloomPhase_ == BLOOMPhase::Paired && !bloom_->hasSplit()) {
+            console_.log("[BLOOM] the quad-dominant mode ends here; 'e' and \"quads only\" for the split and TMOP");
+            return;
+        }
+        const BLOOMPhase old = bloomPhase_;
+        bloomPhase_ = nextBLOOMPhase(bloomPhase_);
+        if (bloomPhase_ != old)
+            std::cerr << "[Viewer] BLOOM Phase " << bloomPhaseName(bloomPhase_) << "\n";
+        if (bloomPhase_ == BLOOMPhase::Packing) bloomGrowthStart_ = std::chrono::steady_clock::now();
+        if (bloomPhase_ == BLOOMPhase::Smoothed) {
+            tmopAttempted_ = true;
+            if (promptTMOP()) runTMOP();
+        } else {
+            logBLOOMPhase();
+        }
     }
 }
 
@@ -6802,10 +7151,20 @@ bool CrossGenWidget::dualMBOStageIsStepping() const {
            (inPipeline() && pipePhase_ == PipelinePhase::Stepping);
 }
 
+bool CrossGenWidget::mboStageWantsField() const {
+    return (mode_ == Mode::ZIPLINE && ziplinePhase_ >= ZIPLINEPhase::CrossField) ||
+           (mode_ == Mode::BLOOM && bloomPhase_ >= BLOOMPhase::CrossField);
+}
+
+bool CrossGenWidget::mboStageIsStepping() const {
+    return (mode_ == Mode::ZIPLINE && ziplinePhase_ == ZIPLINEPhase::Stepping) ||
+           (mode_ == Mode::BLOOM && bloomPhase_ == BLOOMPhase::Stepping);
+}
+
 // ZIPLINE keeps the network it traced against (ZIPLINE::findInterfaces, only
 // when there is more than one material); every other mode builds interfaces_.
 const Interfaces *CrossGenWidget::interfaceNetwork() const {
-    if (mode_ == Mode::ZIPLINE)
+    if (mode_ == Mode::ZIPLINE || mode_ == Mode::BLOOM)
         return (zipline_ && zipline_->hasInterfaces()) ? &zipline_->getInterfaces() : nullptr;
     return interfaces_.has_value() ? &*interfaces_ : nullptr;
 }
@@ -7387,8 +7746,8 @@ void CrossGenWidget::runSKELETONMesh() {
 
 void CrossGenWidget::runComputations() {
     if (!mesh_) return;
-    // ── ZIPLINE: Initialize CrossField ────────────────────────────────────────
-    if (mode_ == Mode::ZIPLINE && ziplinePhase_ >= ZIPLINEPhase::CrossField && !ziplineField()) {
+    // ── ZIPLINE and BLOOM: Initialize CrossField ──────────────────────────────
+    if (mboStageWantsField() && !ziplineField()) {
         // Stage 0b first, as TestZIPLINE runs it (ZIPLINE::findInterfaces): the
         // field is aligned to the material interfaces and each disk inclusion's
         // centre is pinned, and the tracing emits from the network's nodes and
@@ -7423,17 +7782,15 @@ void CrossGenWidget::runComputations() {
                      formatMs(std::chrono::duration<double, std::milli>(t1 - t0).count()));
     }
 
-    // ── ZIPLINE: Kick off stepping ────────────────────────────────────────────
-    if (mode_ == Mode::ZIPLINE && ziplinePhase_ == ZIPLINEPhase::Stepping &&
-        ziplineField() && !mboSteppingStarted_) {
+    // ── ZIPLINE and BLOOM: Kick off stepping ──────────────────────────────────
+    if (mboStageIsStepping() && ziplineField() && !mboSteppingStarted_) {
         mboSteppingStarted_ = true;
         console_.log("[MBO] Starting " + std::to_string(zipline_->getOptions().fieldMaxSteps) +
                      " iterations...");
     }
 
-    // ── ZIPLINE: Run 2 stepping iterations per frame ──────────────────────────
-    if (mode_ == Mode::ZIPLINE && ziplinePhase_ == ZIPLINEPhase::Stepping &&
-        mboSteppingStarted_ && ziplineField() && !zipline_->fieldFinished()) {
+    // ── ZIPLINE and BLOOM: Run 2 stepping iterations per frame ────────────────
+    if (mboStageIsStepping() && mboSteppingStarted_ && ziplineField() && !zipline_->fieldFinished()) {
         zipline_->stepField(2);
         const ZIPLINE::Status &st = zipline_->getStatus();
         if (st.fieldConverged)
@@ -8095,6 +8452,16 @@ void CrossGenWidget::runComputations() {
         }
     }
 
+    // ── BLOOM: how far the front has come ─────────────────────────────────────
+    //
+    // The packing is done; this only lets its points out in the order it took
+    // them, three seconds for all of them whatever their number.
+    if (mode_ == Mode::BLOOM && bloomPhase_ == BLOOMPhase::Packing && bloom_) {
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - bloomGrowthStart_).count() / 3.0;
+        const size_t walls = bloom_->getSeeds().nodes().size(), all = bloom_->getPacking().nodes().size();
+        bloomShown_ = walls + static_cast<size_t>(std::min(1.0, t) * static_cast<double>(all - walls));
+    }
+
     // ── SKELETON: Steps 1-10, then the blocks and the mesh on them ──────────
     //
     // The stages up to Step 10 one per phase (runSKELETONStages), and then the
@@ -8165,11 +8532,7 @@ void CrossGenWidget::runComputations() {
 
 // ── animation render paths ───────────────────────────────────────────────────
 
-void CrossGenWidget::renderMBOAnimation() {
-    viewer::drawAxis(view_);
-    viewer::drawMesh(*mesh_);
-    viewer::drawVertexCrossFieldUK(*mesh_, *ziplineField(), scale_);
-
+void CrossGenWidget::drawMBOSingularities() const {
     double ballRadius = 0.5 * avgEdge_;
     for (const auto &sig : ziplineField()->singularTriangles) {
         int triIdx = sig.first;
@@ -8186,6 +8549,14 @@ void CrossGenWidget::renderMBOAnimation() {
         else
             viewer::drawDisk3D(centroid, ballRadius, 0.95f, 0.2f, 0.2f);
     }
+}
+
+void CrossGenWidget::renderMBOAnimation() {
+    viewer::drawAxis(view_);
+    viewer::drawMesh(*mesh_);
+    viewer::drawVertexCrossFieldUK(*mesh_, *ziplineField(), scale_);
+
+    drawMBOSingularities();
 
     renderOverlay("MBO stepping in progress...\npress 'q' to quit");
 }
@@ -8545,24 +8916,7 @@ void CrossGenWidget::renderNormal() {
             else
                 viewer::drawVertexCrossField(*mesh_, shown, scale_);
 
-            if (ziplinePhase_ < ZIPLINEPhase::Separatrices) {
-                double ballRadius = 0.5 * avgEdge_;
-                for (const auto &sig : ziplineField()->singularTriangles) {
-                    int triIdx = sig.first;
-                    double crossIndex = sig.second;
-                    if (triIdx < 0 || triIdx >= static_cast<int>(mesh_->triangles.size())) continue;
-                    const Triangle &tri = mesh_->triangles[triIdx];
-                    const Point &p0 = mesh_->vertices[tri[0]];
-                    const Point &p1 = mesh_->vertices[tri[1]];
-                    const Point &p2 = mesh_->vertices[tri[2]];
-                    Point centroid = {(p0[0] + p1[0] + p2[0]) / 3.0,
-                                      (p0[1] + p1[1] + p2[1]) / 3.0};
-                    if (crossIndex > 0)
-                        viewer::drawDisk3D(centroid, ballRadius, 0.2f, 0.2f, 0.95f);
-                    else
-                        viewer::drawDisk3D(centroid, ballRadius, 0.95f, 0.2f, 0.2f);
-                }
-            }
+            if (ziplinePhase_ < ZIPLINEPhase::Separatrices) drawMBOSingularities();
         }
 
         // Once the layout exists it replaces the raw separatrices: its arcs are
@@ -9053,6 +9407,9 @@ void CrossGenWidget::renderNormal() {
         renderORACLE();
     } else if (mode_ == Mode::SQUADGEN) {
         renderSQUADGEN();
+    } else if (mode_ == Mode::BLOOM) {
+        viewer::drawAxis(view_);
+        renderBLOOM();
     } else if (mode_ == Mode::SKELETON) {
         viewer::drawAxis(view_);
         const MedialAxis *ma = skeletonAxis();
@@ -9271,6 +9628,16 @@ void CrossGenWidget::renderNormal() {
              ? std::string("press 'm' to fill the elements by material\n")
              : std::string());
 
+    // BLOOM's: whatever refused, and the two toggles where they show anything.
+    const std::string bloomKeys =
+        (pipelineBlocked_.empty() ? std::string() : pipelineBlocked_ + "\n") +
+        ((mode_ == Mode::BLOOM && bloomPhase_ <= BLOOMPhase::Stepping && interfaceNetwork())
+             ? std::string("press 'i' to show/hide the interface network\n")
+             : std::string()) +
+        ((bloomMultiMaterial_ && bloomPhase_ >= BLOOMPhase::Paired)
+             ? std::string("press 'm' to fill the elements by material\n")
+             : std::string());
+
     if (mode_ == Mode::Unselected) {
         renderOverlay(((domain_ ? std::string("press 'c' to mesh again at another h\n") : std::string()) +
                       "press '1' for PolyVector mode\npress '2' for ZIPLINE mode\n"
@@ -9278,6 +9645,7 @@ void CrossGenWidget::renderNormal() {
                       "press '5' for OASIS mode\npress '6' for UMBER mode\n"
                       "press '7' for MERIDIAN mode\npress '8' for ATLAS mode\n"
                       "press '9' for ORACLE mode\npress '0' for SQuadGen mode\n"
+                      "press '-' for BLOOM mode\n"
                       "right-drag to pan, scroll to zoom\n"
                       "press 'r' to restart\npress 'q' to quit").c_str());
     } else if (mode_ == Mode::ATLAS && atlasPhase_ == ATLASPhase::Smoothed) {
@@ -9349,6 +9717,19 @@ void CrossGenWidget::renderNormal() {
                 break;
         }
         renderOverlay((squadgenKeys + keys + "press 'r' to restart\npress 'q' to quit").c_str());
+    } else if (mode_ == Mode::BLOOM) {
+        std::string keys = "press 'c' to continue\n";
+        if (bloomPhase_ == BLOOMPhase::Stepping || (bloomPhase_ > BLOOMPhase::Stepping && !bloom_))
+            keys = "press 'c' to mesh at a target edge length\n";
+        else if (bloomPhase_ == BLOOMPhase::Paired && !bloom_->hasSplit())
+            keys.clear();
+        else if (bloomPhase_ == BLOOMPhase::Split)
+            keys = "press 'c' to smooth the mesh with TMOP\n";
+        else if (bloomPhase_ == BLOOMPhase::Smoothed)
+            keys = "press 'c' to smooth again at other TMOP settings\n";
+        if (bloomPhase_ >= BLOOMPhase::Nodes && bloom_)
+            keys += "press 'e' to mesh again at another target edge length\n";
+        renderOverlay((bloomKeys + keys + "press 'r' to restart\npress 'q' to quit").c_str());
     } else if (mode_ == Mode::OASIS) {
         renderOverlay("press 'c' to change lambda / orientation\n"
                       "press 'r' to restart\npress 'q' to quit");
@@ -9493,7 +9874,9 @@ void CrossGenWidget::drawLegends() {
     // phase, and not over the mesh; the key goes with it.
     const bool ziplineNetworkShown =
         mode_ == Mode::ZIPLINE && (ziplinePhase_ < ZIPLINEPhase::Quantized || ziplinePhase_ == ZIPLINEPhase::Blocks);
-    if ((inPipeline() || mode_ == Mode::UMBER || ziplineNetworkShown) && showInterfaces_ &&
+    const bool bloomNetworkShown = mode_ == Mode::BLOOM && bloomPhase_ <= BLOOMPhase::Stepping;
+    if ((inPipeline() || mode_ == Mode::UMBER || ziplineNetworkShown || bloomNetworkShown) &&
+        showInterfaces_ &&
         interfaceNetwork() && interfaceNetwork()->multiMaterial()) {
         viewer::drawInterfaceLegend(fbw(), fbh(), sepLegendShown);
     }
@@ -9586,6 +9969,7 @@ QString CrossGenWidget::nextFigurePath(const char *extension) const {
     case Mode::ATLAS:      phase = atlasPhaseName(atlasPhase_);          break;
     case Mode::ORACLE:     phase = oraclePhaseName(oraclePhase_);        break;
     case Mode::SQUADGEN:   phase = squadgenPhaseName(squadgenPhase_);    break;
+    case Mode::BLOOM:      phase = bloomPhaseName(bloomPhase_);          break;
     case Mode::PolyVector:
     case Mode::Unselected: phase = mesh_ ? phaseName(phase_) : "0) geometry"; break;
     }

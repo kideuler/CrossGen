@@ -100,45 +100,51 @@ std::vector<int> BLOOM::materialsOf(const std::vector<int> &regions) const {
 }
 
 void BLOOM::smooth() {
+    smoothedMesh = std::make_unique<mesh::QuadMesh>(smootherInput());
+    mesh::TMOP::Options to = options.tmop;
+    smootherTarget(to, *smoothedMesh);
+    mesh::TMOP smoother(*smoothedMesh, to);
+    smoother.run();
+    tmopReport = smoother.getReport();
+}
+
+mesh::QuadMesh BLOOM::smootherInput(mesh::QuadMesh::Options mo) const {
     // The corners of the model are the ends of BoundaryNodes' curves, so they
     // are pinned as such, and every other node of dS and the interfaces slides:
     // how far the polygon happens to turn at one says how small a hole is, not
     // that it has a corner there.
-    mesh::QuadMesh::Options mo;
     mo.cornerAngle = 180.0;
     mo.keepOrientation = true;   // a quad folded right over is TMOP's to untangle
-    smoothedMesh = std::make_unique<mesh::QuadMesh>(split->vertices(), split->quads(), materialsOf(split->regions()),
-                                                    mo);
+    mesh::QuadMesh input(split->vertices(), split->quads(), materialsOf(split->regions()), mo);
     for (const auto &c : boundary->curves())
-        if (!c.closed) { smoothedMesh->pinVertex(c.nodes.front()); smoothedMesh->pinVertex(c.nodes.back()); }
-    smoothedMesh->classifyNodes();
-    smoothedMesh->buildFeatureCurves();
-    smoothedMesh->computeSlideTangents();
+        if (!c.closed) { input.pinVertex(c.nodes.front()); input.pinVertex(c.nodes.back()); }
+    input.classifyNodes();
+    input.buildFeatureCurves();
+    input.computeSlideTangents();
+    input.computeQuality();   // whose counts of fixed and sliding nodes were from before the pins
+    return input;
+}
 
-    mesh::TMOP::Options to = options.tmop;
-    if (*std::max_element(sizes.begin(), sizes.end()) > (1.0 + 1e-9) * *std::min_element(sizes.begin(), sizes.end())) {
-        // h at the centre of each quad, a quarter of the way into its element,
-        // all scaled so that the squares would cover the domain exactly. The
-        // packing's nodes carry the size they were placed with.
-        to.target = mesh::TMOP::TargetPerQuadSize;
-        to.perQuadSize.clear();
-        double squares = 0.0, area = 0.0;
-        auto sizesIn = [&](const int *v, int n) {
-            auto at = [&](int k) { return packing->nodes()[v[(k + n) % n]].frame.h; };
-            double mean = 0.0;
-            for (int k = 0; k < n; ++k) mean += at(k) / n;
-            for (int k = 0; k < n; ++k) {
-                to.perQuadSize.push_back(0.25 * (at(k) + 0.5 * (at(k) + at(k + 1)) + mean + 0.5 * (at(k) + at(k - 1))));
-                squares += to.perQuadSize.back() * to.perQuadSize.back();
-            }
-        };
-        for (const auto &q : recombination->quads()) sizesIn(q.data(), 4);
-        for (const Triangle &t : recombination->triangles()) sizesIn(t.data(), 3);
-        for (size_t q = 0; q < split->quads().size(); ++q) area += smoothedMesh->signedArea(static_cast<int>(q));
-        for (double &h : to.perQuadSize) h *= std::sqrt(area / squares);
-    }
-
-    mesh::TMOP smoother(*smoothedMesh, to);
-    smoother.run();
-    tmopReport = smoother.getReport();
+void BLOOM::smootherTarget(mesh::TMOP::Options &to, const mesh::QuadMesh &input) const {
+    if (*std::max_element(sizes.begin(), sizes.end()) <= (1.0 + 1e-9) * *std::min_element(sizes.begin(), sizes.end()))
+        return;
+    // h at the centre of each quad, a quarter of the way into its element, all
+    // scaled so that the squares would cover the domain exactly. The packing's
+    // nodes carry the size they were placed with.
+    to.target = mesh::TMOP::TargetPerQuadSize;
+    to.perQuadSize.clear();
+    double squares = 0.0, area = 0.0;
+    auto sizesIn = [&](const int *v, int n) {
+        auto at = [&](int k) { return packing->nodes()[v[(k + n) % n]].frame.h; };
+        double mean = 0.0;
+        for (int k = 0; k < n; ++k) mean += at(k) / n;
+        for (int k = 0; k < n; ++k) {
+            to.perQuadSize.push_back(0.25 * (at(k) + 0.5 * (at(k) + at(k + 1)) + mean + 0.5 * (at(k) + at(k - 1))));
+            squares += to.perQuadSize.back() * to.perQuadSize.back();
+        }
+    };
+    for (const auto &q : recombination->quads()) sizesIn(q.data(), 4);
+    for (const Triangle &t : recombination->triangles()) sizesIn(t.data(), 3);
+    for (size_t q = 0; q < split->quads().size(); ++q) area += input.signedArea(static_cast<int>(q));
+    for (double &h : to.perQuadSize) h *= std::sqrt(area / squares);
 }

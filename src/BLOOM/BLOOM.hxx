@@ -124,6 +124,15 @@ public:
     const bloom::Split &getSplit() const { return *split; }
     const mesh::QuadMesh &getSmoothedMesh() const { return *smoothedMesh; }
     const mesh::TMOP::Report &getTMOPReport() const { return tmopReport; }
+
+    // Stage 8 in its two halves, for a caller that runs TMOP itself, as the
+    // viewer does from its dialog. The split mesh as the smoother has to be
+    // given it: the ends of BoundaryNodes' curves are its corners, whatever
+    // `mo.cornerAngle` says, and it is not turned round where it is folded. Then
+    // the target, where the sizes vary: each quad its own, in `to`, which is
+    // left alone where one size does for all.
+    mesh::QuadMesh smootherInput(mesh::QuadMesh::Options mo = mesh::QuadMesh::Options()) const;
+    void smootherTarget(mesh::TMOP::Options &to, const mesh::QuadMesh &input) const;
     const Mesh &getMesh() const { return *mesh; }
 
 private:
